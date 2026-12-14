@@ -274,6 +274,12 @@ function initBooking(book) {
     submit.disabled = false;
     submit.querySelector('span').textContent = meta.action;
     tabs.forEach((tab) => tab.setAttribute('aria-pressed', String(tab.dataset.mode === mode)));
+    const options = book.querySelector('[data-tour-options]');
+    if (options) options.hidden = mode !== 'tour';
+    if (mode === 'tour' && typeof window !== 'undefined') {
+      window.currentTrip = () => ({ ...state.tour });
+      window.refreshStayLinks?.();
+    }
   }
 
   function commit(changes) {
@@ -439,6 +445,13 @@ function initBooking(book) {
     }
     body.oninput = sync;
     if (budget) budget.oninput = sync;
+    if (mode === 'tour' && typeof window !== 'undefined' && window.stayURL) {
+      const browse = document.createElement('a');
+      browse.className = 'link stay-choose';
+      browse.textContent = 'Сначала посмотреть отели';
+      browse.href = window.stayURL('/oteli/', true);
+      find('.dialog-body').append(browse);
+    }
     sync();
   }
 

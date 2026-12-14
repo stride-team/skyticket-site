@@ -1,0 +1,245 @@
+.enq-card {
+  container-type: inline-size;
+  background: white;
+  border: 1px solid var(--line);
+  padding: clamp(16px, 1.65vw, 24px);
+  border-radius: 23px;
+  box-shadow: 0 10px 32px #0e325710;
+  min-width: 0;
+}
+.enq-card [hidden] {
+  display: none;
+}
+.sheet.enq-modal {
+  max-width: min(448px, calc(100vw - 20px));
+  max-height: min(94dvh, calc(100dvh - 28px));
+}
+.enq-modal .enq-card {
+  border: 0;
+  padding: clamp(17px, 4vw, 25px);
+  box-shadow: none;
+}
+.enq-head,
+.enq-stay {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.enq-head {
+  margin-bottom: 15px;
+}
+.enq-head h2 {
+  font-size: 1.48rem;
+  line-height: 1.18;
+  overflow-wrap: anywhere;
+  outline: none;
+}
+.enq-form,
+.enq-preview,
+.enq-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 13px;
+}
+.enq-names {
+  color: var(--letter);
+  font-size: 0.94rem;
+  margin: 0;
+  padding: 0 0 0 1.1rem;
+  overflow-wrap: anywhere;
+}
+.enq-names li + li {
+  margin-top: 5px;
+}
+.enq-names li::marker {
+  color: var(--blue);
+}
+.enq-pair,
+.enq-toggle {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.enq-toggle {
+  border-radius: 14px;
+  background: var(--soft);
+  padding: 4px;
+  gap: 3px;
+  font-weight: 740;
+  font-size: 0.9rem;
+  line-height: 1.2;
+  letter-spacing: -0.018em;
+}
+.enq-toggle label {
+  position: relative;
+  cursor: pointer;
+}
+.enq-toggle input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.enq-toggle span {
+  display: grid;
+  height: 100%;
+  min-height: 40px;
+  place-items: center;
+  text-align: center;
+  padding: 6px;
+  border-radius: 11px;
+}
+.enq-toggle input:checked + span {
+  background: white;
+  color: var(--blue);
+  box-shadow: 0 2px 8px #0d3b6e1a;
+}
+.enq-toggle input:focus-visible + span {
+  outline: 3px solid #128ffe;
+  outline-offset: 1px;
+}
+.enq-field {
+  font-size: 0.875rem;
+  font-weight: 650;
+  color: var(--letter);
+  gap: 5px;
+  min-width: 0;
+}
+.enq-field > input,
+.enq-field select,
+.enq-card textarea,
+.enq-counter {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  background: white;
+  color: var(--ink);
+  border: 1px solid #cbdbea;
+  border-radius: 12px;
+  padding: 8px 11px;
+  font:
+    630 1rem/1.4 Manrope,
+    Arial,
+    sans-serif;
+}
+.enq-field > input[type='date'] {
+  padding-inline: 7px;
+  letter-spacing: -0.035em;
+}
+.enq-field > input[type='date']::-webkit-date-and-time-value {
+  text-align: left;
+}
+.enq-field > input[type='date']::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  margin: 0;
+  padding: 1px;
+}
+.enq-field select {
+  cursor: pointer;
+  padding-right: 5px;
+}
+.enq-card textarea {
+  resize: vertical;
+  font-weight: 550;
+  padding: 12px;
+  line-height: 1.5;
+}
+.enq-stay {
+  margin-top: 4px;
+  color: var(--letter);
+  font-size: 0.82rem;
+  font-weight: 620;
+}
+.enq-stay button,
+.enq-more summary,
+.enq-back {
+  color: var(--blue);
+  font-weight: 720;
+}
+.enq-stay button {
+  margin-block: -4px;
+  padding: 5px 0;
+}
+.enq-counter {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) 38px;
+  padding: 2px;
+}
+.enq-counter button {
+  color: var(--blue);
+  border-radius: 9px;
+}
+.enq-counter button:not(:disabled):hover {
+  background: var(--soft);
+}
+.enq-counter .icon,
+.enq-more .icon,
+.enq-back .icon {
+  width: 19px;
+  height: 19px;
+}
+.enq-counter input {
+  width: 100%;
+  min-width: 0;
+  text-align: center;
+  appearance: textfield;
+  font-weight: 760;
+}
+.enq-counter input::-webkit-inner-spin-button,
+.enq-counter input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.enq-more {
+  margin-block: -5px;
+  border: 0;
+}
+.enq-more summary {
+  font-size: 0.92rem;
+  padding: 0;
+  min-height: 40px;
+}
+.enq-more .enq-field {
+  margin-bottom: 10px;
+}
+.enq-card .btn {
+  width: 100%;
+  padding-inline: 12px;
+  text-align: center;
+}
+.enq-card .enq-note {
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+.enq-form .enq-note {
+  margin-top: -3px;
+  text-align: center;
+}
+.enq-error {
+  color: #a02b16;
+  font-size: 0.92rem;
+}
+.enq-error:empty {
+  display: none;
+}
+.enq-preview [aria-disabled='true'] {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+.enq-back {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  font-size: 0.95rem;
+}
+@container (max-width: 278px) {
+  .enq-form .enq-pair:has(input[type='date']) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .enq-counter {
+    grid-template-columns: 32px minmax(0, 1fr) 32px;
+  }
+}

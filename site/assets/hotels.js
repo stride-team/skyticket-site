@@ -1,0 +1,365 @@
+const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","country":"Мальдивы","resort":"Атолл Лавиани","stars":4,"rooms":"В центре есть бунгало в саду и виллы на пляже с двумя спальнями. В части острова под названием O Resort принимают гостей с 12 лет, в Sangu — с 15.","food":"В Franco’s готовят блюда Италии, Греции и Испании. В японском ресторане можно выбрать ужин тэппанъяки, когда повар готовит на раскалённой плите перед гостями.","leisure":"На острове работают дайвинг-центр, детский клуб и два спа-центра Duniye. Есть теннисные корты и площадки для падела.","features":["Пляж","Бассейн","Спа","Для детей","Фитнес","Водные виды спорта","Всё включено"],"url":"/oteli/kuredu/","pic":"/assets/stay-1b349552e25a.webp"},{"id":"regnum-carya","name":"Regnum Carya","country":"Турция","resort":"Белек","stars":5,"rooms":"Номера Jade в главном корпусе можно выбрать с видом на море. В Pearl Pool есть выход к бассейну, а для большой компании подойдут отдельные виллы.","food":"В ресторане Olive подают блюда разных стран, а в Daphne для детей накрывают отдельный шведский стол. Некоторые рестораны с заказом по меню оплачиваются отдельно.","leisure":"Для детей работает клуб Bamboo Kids World, для подростков — Leo Teens Club. Взрослые могут поиграть в гольф, сходить в спа или провести день с семьёй в аквапарке Aqualantis.","features":["Пляж","Бассейн","Спа","Для детей","Аквапарк","Фитнес","Водные виды спорта","Всё включено"],"url":"/oteli/regnum-carya/","pic":"/assets/stay-92384ca89f04.webp"},{"id":"pera-palace","name":"Pera Palace Hotel","country":"Турция","resort":"Стамбул","stars":5,"rooms":"У номеров Deluxe окна выходят на квартал Пера или залив Золотой Рог. Любители литературы могут запросить номер Агаты Кристи или люкс Эрнеста Хемингуэя.","food":"В ресторане Agatha готовят блюда турецкой, французской и итальянской кухни. В зале Kubbeli устраивают традиционное послеобеденное чаепитие под фортепиано.","leisure":"После прогулок можно поплавать в крытом бассейне или посетить хаммам. В номере 101 открыт музей Ататюрка, время посещения стоит уточнить заранее.","features":["Бассейн","Спа","Фитнес"],"url":"/oteli/pera-palace/","pic":"/assets/stay-de466ef10bd0.webp"},{"id":"atlantis-the-palm","name":"Atlantis, The Palm","country":"ОАЭ","resort":"Дубай, Пальма Джумейра","stars":5,"rooms":"Номера выходят на море или на Пальму Джумейру. В семейном варианте две спальни соединены внутренней дверью.","food":"В Nobu Dubai японские блюда сочетают с перуанскими ингредиентами. Для семейного ужина подойдёт ресторан со шведским столом.","leisure":"После горок в Aquaventure можно отдохнуть на пляже или отправиться в аквариум Lost World. В отеле есть детский клуб, спа и фитнес-центр AWAKEN.","features":["Пляж","Бассейн","Спа","Для детей","Аквапарк","Фитнес","Водные виды спорта"],"url":"/oteli/atlantis-the-palm/","pic":"/assets/stay-d828971e297b.webp"},{"id":"beyond-kata","name":"Beyond Kata","country":"Таиланд","resort":"Пхукет, пляж Ката","stars":4,"rooms":"Из номеров Deluxe с балконом открывается вид на сад. Для выхода к бассейну с террасы выбирайте Deluxe Pool Access.","food":"В Atrium подают тайские и международные блюда. В At Beach можно поужинать у моря, а в баре у бассейна заказать напитки.","leisure":"Для детей есть клуб и отдельный бассейн. Взрослые могут позаниматься в фитнес-центре или записаться на массаж в Kanda Spa.","features":["Пляж","Бассейн","Спа","Для детей","Фитнес"],"url":"/oteli/beyond-kata/","pic":"/assets/stay-6e5a2c57fc10.webp"},{"id":"nha-trang-marriott","name":"Nha Trang Marriott Resort & Spa, Hon Tre Island","country":"Вьетнам","resort":"Нячанг, остров Хонче","stars":5,"rooms":"В главном корпусе есть номера и люксы с видом на сад или море. Виллы вмещают от двух до четырёх спален. На архивных снимках вилла до смены бренда, поэтому при подборе запросите свежие фото своей категории.","food":"Утром предлагают завтрак в формате шведского стола. Для компании можно заказать барбекю на вилле или договориться об ужине на пляже.","leisure":"Здесь есть пляж, открытые бассейны, детский клуб и теннисные корты. В Quan Spa предлагают вьетнамский массаж.","features":["Пляж","Бассейн","Спа","Для детей","Фитнес"],"url":"/oteli/nha-trang-marriott/","pic":"/assets/stay-9c031b56ade8.webp"},{"id":"kuramathi","name":"Niva Kuramathi Maldives","country":"Мальдивы","resort":"Атолл Расду","stars":4,"rooms":"Пляжные виллы выходят на берег. Для отдыха вдвоём подойдут виллы Thundi над водой с собственным бассейном у песчаной косы.","food":"В основных ресторанах накрывают шведский стол. В Siam Garden готовят тайское карри, в Tandoor Mahal — индийские блюда из тандыра.","leisure":"В центре водных видов спорта можно взять каяк или доску для сапсёрфинга. В детском клубе Bageecha есть домик на дереве и бассейн с водными играми.","features":["Пляж","Бассейн","Спа","Для детей","Фитнес","Водные виды спорта","Всё включено"],"url":"/oteli/kuramathi/","pic":"/assets/stay-c3d847506aa6.webp"},{"id":"burj-al-arab","name":"Jumeirah Burj Al Arab","country":"ОАЭ","resort":"Дубай, Джумейра","stars":5,"rooms":"Для пары подойдёт люкс с отдельной гостиной и спальней. Семьям доступны варианты с двумя спальнями.","food":"В Al Muntaha на 27-м этаже подают блюда французской и итальянской кухни. Ресторан SAL у бассейна специализируется на кухне Испании и Португалии.","leisure":"На террасе есть семейный бассейн и панорамный бассейн с морской водой для взрослых. Для спокойного отдыха подойдёт спа Talise, а для семейного выезда — аквапарк Wild Wadi.","features":["Пляж","Бассейн","Спа","Для детей","Аквапарк","Фитнес"],"url":"/oteli/burj-al-arab/","pic":"/assets/stay-36018a2bf5e4.webp"},{"id":"sheraton-hua-hin","name":"Sheraton Hua Hin Resort & Spa","country":"Таиланд","resort":"Хуахин, Ча-Ам","stars":5,"rooms":"Есть номера с видом на сад или на водную гладь. В категории Lagoon Access можно спуститься в бассейн прямо с собственной террасы.","food":"В The Deck завтрак сервируют на террасе у воды. В Salas пекут пиццу в дровяной печи, а в пляжном Luna Lanai готовят тайские блюда и морепродукты.","leisure":"В детском клубе есть площадки для игр и занятий творчеством. На территории работают спа и фитнес-центр, есть теннисный корт.","features":["Пляж","Бассейн","Спа","Для детей","Фитнес"],"url":"/oteli/sheraton-hua-hin/","pic":"/assets/stay-1dee21a4a927.webp"},{"id":"rixos-premium-belek","name":"Rixos Premium Belek","country":"Турция","resort":"Белек","stars":5,"rooms":"В номерах Deluxe площадью 37 м² есть балкон с видом на сад или море. Семейный номер площадью 49 м² выходит в сад и рассчитан на четверых.","food":"В Turquoise накрывают шведский стол с блюдами разных стран. Для маленьких гостей есть ресторан Rixy, а между купаниями можно перекусить в зоне Food Court.","leisure":"Детей ждут занятия в клубе Rixy. Для взрослых есть спортивная академия, бассейны и спа-центр Anjana.","features":["Пляж","Бассейн","Спа","Для детей","Фитнес","Всё включено"],"url":"/oteli/rixos-premium-belek/","pic":"/assets/stay-9b377882f649.webp"},{"id":"hanoi-westlake","name":"InterContinental Hanoi Westlake","country":"Вьетнам","resort":"Ханой, озеро Тай","stars":5,"rooms":"У каждого номера есть балкон. При выборе категории обратите внимание, куда выходят окна — на город или на озеро.","food":"За блюдами вьетнамской кухни стоит заглянуть в Saigon. В Milan готовят итальянские блюда на открытой кухне, а в Café du Lac можно попробовать французскую классику.","leisure":"У открытого бассейна есть зона с видом на озеро. Дети могут плавать в отдельном бассейне, для взрослых работает фитнес-центр.","features":["Бассейн","Для детей","Фитнес"],"url":"/oteli/hanoi-westlake/","pic":"/assets/stay-a8db6e48c284.webp"}];
+(() => {
+  'use strict';
+  const stays = skyTicketHotels;
+  const byId = new Map(stays.map((h) => [h.id, h]));
+  const countries = [...new Set(stays.map((h) => h.country))];
+  const query = new URLSearchParams(location.search);
+  const dateOK = (v) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v)) && iso(new Date(v)) === v;
+  const trip = {};
+  if (['tour', 'hotel'].includes(query.get('mode'))) trip.mode = query.get('mode');
+  if (
+    dateOK(query.get('start')) &&
+    query.get('start') >= today() &&
+    dateOK(query.get('end')) &&
+    query.get('end') > query.get('start')
+  ) {
+    trip.start = query.get('start');
+    trip.end = query.get('end');
+  }
+  if (/^[\p{L}][\p{L} .’'–-]{0,49}$/u.test(query.get('origin') || '')) trip.origin = query.get('origin');
+  for (const k of ['adults', 'kids']) {
+    if (/^\d{1,2}$/.test(query.get(k)) && (k === 'kids' || +query.get(k) > 0)) trip[k] = +query.get(k);
+  }
+  const catalog = document.querySelector('[data-catalog]');
+  const normalize = (s) =>
+    s
+      .toLowerCase()
+      .replaceAll('ё', 'е')
+      .normalize('NFKD')
+      .replace(/\p{M}/gu, '')
+      .replace(/[^\p{L}\d]/gu, '');
+  const aliases = {
+    'atlantis-the-palm': 'атлантис пальма дубаи эмираты дубая atlantis dubai',
+    'burj-al-arab': 'парус бурдж аль араб джумейра дубаи дубая dubai',
+    'sheraton-hua-hin': 'шератон хуахин хуа хин hua hin',
+    'beyond-kata': 'бейонд ката пхукет phuket',
+    'nha-trang-marriott': 'мариотт марриотт нячанг vinpearl',
+    'hanoi-westlake': 'интерконтиненталь ханой',
+    kuramathi: 'курамати niva',
+    kuredu: 'куреду',
+    'pera-palace': 'пера палас пера пэлас стамбул istanbul',
+    'regnum-carya': 'регнум кария регнум карья анталия анталья antalya belek',
+    'rixos-premium-belek': 'риксос премиум белек риксос белек анталья анталия antalya',
+  };
+  const names = {
+    Турция: 'Turkey Türkiye',
+    ОАЭ: 'UAE эмираты',
+    Мальдивы: 'Maldives Мальдив',
+    Вьетнам: 'Vietnam',
+    Таиланд: 'Thailand Тайланд',
+  };
+  const searchable = (h) =>
+    normalize([h.name, h.country, names[h.country], h.resort, aliases[h.id] || ''].join(' '));
+  const countryOf = (term) => countries.find((c) => normalize(c) === normalize(term));
+  const tripData = () => window.currentTrip?.() || trip;
+  const filters = ['country', 'q', 'feature', 'stars', 'sort'];
+  window.stayURL = (path, useDestination = false) => {
+    const url = new URL(path, location.origin);
+    const t = tripData();
+    for (const key of ['origin', 'start', 'end', 'adults', 'kids', 'mode']) {
+      if (t[key] != null && t[key] !== '') url.searchParams.set(key, t[key]);
+    }
+    if (useDestination && t.dest && t.dest !== 'Пока выбираю') {
+      const country = countryOf(t.dest);
+      url.searchParams.set(country ? 'country' : 'q', country || t.dest);
+    }
+    if (location.pathname.startsWith('/oteli/') && url.pathname !== '/oteli/') {
+      for (const [key, value] of new URLSearchParams(location.search))
+        if (filters.includes(key)) url.searchParams.append(key, value);
+    }
+    return url.pathname + url.search + url.hash;
+  };
+  window.refreshStayLinks = () => {
+    document.querySelectorAll('[data-trip-stays],[data-stay-link],[data-back-stays]').forEach((a) => {
+      a.dataset.base ||= a.getAttribute('href');
+      if (a.hasAttribute('data-back-stays')) {
+        const target = new URL(window.stayURL(a.dataset.base), location.origin);
+        for (const [key, value] of query) if (filters.includes(key)) target.searchParams.append(key, value);
+        a.href = target.pathname + target.search;
+      } else {
+        a.href = window.stayURL(a.dataset.base, !!a.closest('[data-tour-options]'));
+      }
+    });
+  };
+  document.querySelectorAll('[data-hot],[data-ask-stay]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const inputs = tripData();
+      const country = catalog?.querySelector('[name="country"]').value || inputs.dest || '';
+      const wishes = [];
+      if (catalog) {
+        const search = new FormData(catalog.querySelector('form'));
+        const q = search.get('q').trim();
+        if (q) wishes.push('Отель или курорт — ' + q);
+        const stars = search.getAll('stars');
+        if (stars.length) wishes.push(stars.join(' или ') + ' ★');
+        wishes.push(...search.getAll('feature'));
+      }
+      window.askSky({
+        ...inputs,
+        country: country === 'Пока выбираю' ? '' : country,
+        extra: wishes.join(', '),
+        hot: button.hasAttribute('data-hot'),
+      });
+    });
+  });
+  function bindSwipe(node, change) {
+    let start;
+    node.addEventListener(
+      'touchstart',
+      (e) => {
+        start = e.touches.length === 1 ? e.touches[0] : null;
+      },
+      { passive: true },
+    );
+    node.addEventListener(
+      'touchcancel',
+      () => {
+        start = null;
+      },
+      { passive: true },
+    );
+    node.addEventListener(
+      'touchend',
+      (e) => {
+        const end = e.changedTouches[0];
+        if (!start || end.identifier !== start.identifier) return;
+        const x = end.clientX - start.clientX,
+          y = end.clientY - start.clientY;
+        start = null;
+        if (Math.abs(x) > 45 && Math.abs(x) > Math.abs(y) * 1.5) change(x > 0 ? -1 : 1);
+      },
+      { passive: true },
+    );
+  }
+  document.querySelectorAll('[data-photos]').forEach((el) => {
+    const shots = JSON.parse(el.dataset.photos);
+    const image = el.querySelector('img');
+    let selected = 0;
+    const step = (d) => {
+      selected = (selected + d + shots.length) % shots.length;
+      [image.src, image.alt] = shots[selected];
+      el.querySelector('[data-picture-index]').textContent = selected + 1 + ' / ' + shots.length;
+    };
+    el.querySelectorAll('[data-step]').forEach((b) => (b.onclick = () => step(+b.dataset.step)));
+    bindSwipe(el, step);
+  });
+
+  function initGallery() {
+    const zoom = document.querySelector('.stay-zoom');
+    const slides = Array.from(document.querySelectorAll('[data-gallery] [data-photo]'));
+    const thumbs = Array.from(zoom.querySelectorAll('[data-zoom-to]'));
+    let pos = 0;
+    const img = zoom.querySelector('.stay-stage img');
+    function select(index) {
+      pos = (index + slides.length) % slides.length;
+      const ref = slides[pos].querySelector('img');
+      img.src = ref.src;
+      img.alt = ref.alt;
+      zoom.querySelector('p').textContent = pos + 1 + ' / ' + slides.length + ' · ' + ref.alt;
+      thumbs.forEach((t, i) => t.setAttribute('aria-pressed', String(pos === i)));
+      if (zoom.open) thumbs[pos].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    slides.forEach(
+      (slide, n) =>
+        (slide.onclick = () => {
+          select(n);
+          zoom.showModal();
+        }),
+    );
+    thumbs.forEach((button, n) => (button.onclick = () => select(n)));
+    zoom.querySelector('.stay-zoom-bar button').onclick = () => zoom.close();
+    zoom
+      .querySelectorAll('[data-step]')
+      .forEach((b) => (b.onclick = () => select(pos + Number(b.dataset.step))));
+    zoom.onkeydown = (e) => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+      e.preventDefault();
+      select(pos + (e.key === 'ArrowLeft' ? -1 : 1));
+    };
+    bindSwipe(zoom.querySelector('.stay-stage'), (d) => select(pos + d));
+    const share = document.querySelector('[data-share]');
+    share.onclick = async () => {
+      const url = location.origin + location.pathname;
+      try {
+        if (navigator.share) return await navigator.share({ title: document.title, url });
+        await navigator.clipboard.writeText(url);
+        const note = document.createElement('span');
+        note.className = 'stay-flash';
+        note.setAttribute('role', 'status');
+        note.textContent = 'Ссылка скопирована';
+        share.after(note);
+        setTimeout(() => note.remove(), 2500);
+      } catch (e) {
+        if (e.name !== 'AbortError') window.prompt('Скопируйте ссылку на отель', url);
+      }
+    };
+    const jump = document.querySelector('.stay-mobile-ask');
+    if ('IntersectionObserver' in window) {
+      const watch = new IntersectionObserver(([entry]) => {
+        jump.hidden = entry.isIntersecting || entry.boundingClientRect.top < 0;
+      });
+      watch.observe(document.querySelector('#enquiry'));
+    }
+  }
+  if (document.querySelector('[data-gallery]')) initGallery();
+
+  function initCatalog() {
+    const form = catalog.querySelector('form');
+    const field = form.elements;
+    const sort = catalog.querySelector('[name=sort]');
+    const grid = catalog.querySelector('#results');
+    const cards = Array.from(grid.children);
+    const toggle = catalog.querySelector('[aria-controls="stay-filters"]');
+    const planner = catalog.querySelector('[data-edit-trip]');
+    const panel = catalog.querySelector('#stay-filters');
+    const checks = Array.from(panel.querySelectorAll('input[type=checkbox]'));
+    const picks = (k) => checks.filter((f) => f.checked && f.name === k).map((f) => f.value);
+    const count = catalog.querySelector('[data-total]');
+    const recentKey = 'skyticket.recent.v1';
+    let recent = [];
+    try {
+      const ids = JSON.parse(localStorage.getItem(recentKey) || '[]');
+      if (Array.isArray(ids)) recent = ids.filter((id) => byId.has(id));
+    } catch {}
+    if (recent.length) {
+      const row = document.createElement('div');
+      row.className = 'stay-recent';
+      const name = document.createElement('strong');
+      name.textContent = 'Вы смотрели';
+      row.append(name);
+      for (const id of recent) {
+        const h = byId.get(id);
+        const a = document.createElement('a');
+        a.setAttribute('href', h.url);
+        a.setAttribute('data-stay-link', '');
+        a.textContent = h.name;
+        row.append(a);
+      }
+      const clear = document.createElement('button');
+      clear.type = 'button';
+      clear.textContent = 'Очистить';
+      clear.onclick = () => {
+        try {
+          localStorage.removeItem(recentKey);
+        } catch {}
+        row.remove();
+      };
+      row.append(clear);
+      catalog.querySelector('.stay-concierge').before(row);
+    }
+    function hydrate() {
+      const params = new URLSearchParams(location.search);
+      field.q.value = (params.get('q') || '').slice(0, 90);
+      field.country.value = countryOf(params.get('country') || '') || '';
+      sort.value = ['stars', 'name', 'photos'].includes(params.get('sort')) ? params.get('sort') : '';
+      checks.forEach((f) => (f.checked = params.getAll(f.name).includes(f.value)));
+    }
+    function expand(on) {
+      panel.hidden = !on;
+      toggle.setAttribute('aria-expanded', String(on));
+    }
+    toggle.onclick = () => expand(panel.hidden);
+    function render() {
+      const terms = field.q.value.split(/\s+/).map(normalize).filter(Boolean);
+      const country = field.country.value;
+      const tags = picks('feature');
+      const stars = picks('stars');
+      const applied = stars.length + tags.length;
+      toggle.querySelector('span').textContent = applied || '';
+      const params = new URLSearchParams(trip);
+      for (const [key, value] of new FormData(form)) if (value.trim()) params.append(key, value.trim());
+      if (sort.value) params.set('sort', sort.value);
+      const url = location.pathname + (params.size ? '?' + params : '');
+      if (url !== location.pathname + location.search) history.replaceState(null, '', url);
+      const order = [...stays];
+      if (sort.value === 'stars') order.sort((a, b) => b.stars - a.stars);
+      if (sort.value === 'name') order.sort((a, b) => a.name.localeCompare(b.name));
+      if (sort.value === 'photos') order.sort((a, b) => photos(b.id) - photos(a.id));
+      function photos(id) {
+        return JSON.parse(
+          cards.find((c) => c.dataset.stay === id).querySelector('[data-photos]').dataset.photos,
+        ).length;
+      }
+      let n = 0;
+      for (const h of order) {
+        const c = cards.find((card) => card.dataset.stay === h.id);
+        const indexed = searchable(h);
+        c.hidden = !!(
+          (country && h.country !== country) ||
+          !terms.every((term) => indexed.includes(term)) ||
+          (stars.length && !stars.includes(String(h.stars))) ||
+          !tags.every((t) => h.features.includes(t))
+        );
+        if (!c.hidden) n++;
+        grid.append(c);
+      }
+      count.textContent = n + ' ' + { one: 'отель', few: 'отеля', many: 'отелей' }[plural.select(n)];
+      catalog.querySelector('[data-no-results]').hidden = n > 0;
+      catalog.querySelector('.stay-results [data-reset-stay]').hidden = !(
+        field.q.value ||
+        country ||
+        applied ||
+        sort.value
+      );
+      const summary = catalog.querySelector('[data-trip-summary]');
+      summary.hidden = !Object.keys(trip).length;
+      planner.classList.toggle('chosen', !summary.hidden);
+      summary.querySelector('span').textContent =
+        [
+          trip.mode === 'hotel' ? 'Только отель' : trip.origin,
+          displayRange(trip, true),
+          party({ adults: 2, kids: 0, ...trip }),
+        ]
+          .filter(Boolean)
+          .join(' · ') + ' — параметры для расчёта цены';
+      window.refreshStayLinks();
+    }
+    function updateTrip(next) {
+      for (const k of Object.keys(trip)) delete trip[k];
+      Object.assign(trip, next);
+      render();
+    }
+    planner.onclick = () => window.askSky({ ...trip, onApply: updateTrip });
+    catalog.querySelector('[data-reset-trip]').onclick = () => updateTrip({});
+    catalog.querySelectorAll('[data-reset-stay]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          form.reset();
+          sort.value = '';
+          expand(false);
+          render();
+          field.q.focus({ preventScroll: true });
+        }),
+    );
+    field.q.oninput = render;
+    form.onchange = sort.onchange = render;
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      render();
+      expand(false);
+      count.scrollIntoView({ block: 'center' });
+    };
+    hydrate();
+    expand(checks.some((c) => c.checked));
+    render();
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted) {
+        hydrate();
+        render();
+      }
+    });
+  }
+  if (catalog) initCatalog();
+  const viewed = stays.find((h) => h.url === location.pathname);
+  if (viewed) {
+    try {
+      const key = 'skyticket.recent.v1';
+      const ids = JSON.parse(localStorage.getItem(key) || '[]');
+      const prev = Array.isArray(ids) ? ids.filter((id) => id !== viewed.id && byId.has(id)) : [];
+      localStorage.setItem(key, JSON.stringify([viewed.id, ...prev].slice(0, 4)));
+    } catch {}
+  }
+  window.refreshStayLinks();
+})();
