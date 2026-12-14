@@ -232,14 +232,10 @@ header {
 .whatsapp:focus-visible {
   outline-color: var(--whatsapp);
 }
-.foot a.whatsapp,
-.help .whatsapp .icon,
-.link.whatsapp {
+.foot a.whatsapp {
   color: var(--whatsapp-hover);
 }
-.foot a.whatsapp:hover,
-.help .whatsapp:hover h3,
-.link.whatsapp:hover {
+.foot a.whatsapp:hover {
   color: var(--whatsapp-active);
 }
 .btn.light {
