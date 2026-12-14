@@ -52,6 +52,14 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
   };
   const searchable = (h) =>
     normalize([h.name, h.country, names[h.country], h.resort, aliases[h.id] || ''].join(' '));
+  window.hotelMatches = (h, term) => {
+    const indexed = searchable(h);
+    return term
+      .split(/\s+/)
+      .map(normalize)
+      .filter(Boolean)
+      .every((word) => indexed.includes(word));
+  };
   const countryOf = (term) => countries.find((c) => normalize(c) === normalize(term));
   const tripData = () => window.currentTrip?.() || trip;
   const filters = ['country', 'q', 'feature', 'stars', 'sort'];
@@ -262,7 +270,7 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
     }
     toggle.onclick = () => expand(panel.hidden);
     function render() {
-      const terms = field.q.value.split(/\s+/).map(normalize).filter(Boolean);
+      const text = field.q.value;
       const country = field.country.value;
       const tags = picks('feature');
       const stars = picks('stars');
@@ -285,10 +293,10 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
       let n = 0;
       for (const h of order) {
         const c = cards.find((card) => card.dataset.stay === h.id);
-        const indexed = searchable(h);
+
         c.hidden = !!(
           (country && h.country !== country) ||
-          !terms.every((term) => indexed.includes(term)) ||
+          !window.hotelMatches(h, text) ||
           (stars.length && !stars.includes(String(h.stars))) ||
           !tags.every((t) => h.features.includes(t))
         );

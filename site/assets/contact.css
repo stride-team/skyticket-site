@@ -1,0 +1,156 @@
+.cb-bar {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: var(--r);
+  background: var(--soft);
+}
+.cb-bar > img {
+  position: absolute;
+  right: 0;
+  top: 0;
+  z-index: -1;
+  width: 61%;
+  height: 100%;
+  object-position: 65% center;
+  mask-image: linear-gradient(to right, transparent, black 47%);
+}
+.cb-bar > div {
+  width: 62%;
+  padding: clamp(26px, 3.45vw, 55px);
+}
+.cb-bar h2 {
+  font-size: clamp(1.9rem, 2.7vw, 2.7rem);
+}
+.cb-bar p {
+  margin-block: 13px 25px;
+  max-width: 29em;
+}
+.cb-actions,
+.cb-actions a {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+}
+.cb-actions a {
+  gap: 8px;
+  white-space: nowrap;
+  padding-block: 10px;
+  font-weight: 760;
+  letter-spacing: -0.02em;
+}
+.cb-actions a:hover,
+.cb-actions a .icon {
+  color: var(--blue);
+}
+.sheet.cb-dialog {
+  max-width: min(480px, 95vw);
+  max-height: min(94dvh, calc(100dvh - 20px));
+  overflow: auto;
+}
+.cb-dialog [hidden] {
+  display: none;
+}
+.cb-dialog h2:focus {
+  outline: none;
+}
+.cb-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.cb-fields p {
+  font-size: 0.88rem;
+  line-height: 1.48;
+}
+.cb-fields p a {
+  color: var(--blue);
+  font-weight: 700;
+}
+.cb-fields p a:hover {
+  text-decoration: underline;
+}
+.cb-fields textarea {
+  width: 100%;
+  padding: 11px;
+  resize: vertical;
+  border: 1px solid #cbdbea;
+  border-radius: 12px;
+  color: var(--ink);
+  font:
+    550 1rem/1.4 Manrope,
+    Arial,
+    sans-serif;
+}
+.cb-fields textarea[name='copy'] {
+  height: clamp(120px, 30dvh, 330px);
+}
+.cb-fields .cb-summary {
+  padding: 10px 14px;
+  background: var(--soft);
+  border-radius: 12px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.cb-fields .cb-summary:empty,
+.cb-fields .cb-error:empty {
+  display: none;
+}
+.cb-fields .cb-error {
+  color: #ac243a;
+}
+.cb-fields .cb-back {
+  min-height: 40px;
+  color: var(--blue);
+  font-weight: 730;
+}
+.cb-fields .btn.light {
+  border: 1px solid var(--line);
+}
+@media (max-width: 840px) {
+  .cb-bar > div {
+    width: 70%;
+  }
+  .cb-bar > img {
+    width: 48%;
+  }
+}
+@media (max-width: 660px) {
+  .cb-bar > img {
+    top: auto;
+    bottom: 0;
+    width: 100%;
+    height: clamp(122px, 31vw, 168px);
+    mask-image: linear-gradient(to bottom, transparent, black 35%);
+    object-position: 65% 18%;
+  }
+  .cb-bar > div {
+    width: 100%;
+    padding: 23px 19px clamp(130px, 33vw, 180px);
+  }
+  .cb-actions {
+    gap: 6px 18px;
+  }
+  .cb-bar p {
+    margin-block: 12px 20px;
+    font-size: 1rem;
+  }
+}
+@media (max-width: 480px) {
+  .cb-actions {
+    justify-content: center;
+  }
+  .cb-actions .btn {
+    width: 100%;
+    padding-inline: 10px;
+  }
+  .cb-fields {
+    gap: 12px;
+  }
+}
+@media (scripting: none) {
+  button[data-callback] {
+    display: none;
+  }
+}

@@ -29,7 +29,7 @@ function initNavigation(signal) {
   };
   trigger.onclick = () => toggle(!isOpen());
   menu.onclick = (event) => {
-    if (event.target.closest('a')) toggle(false);
+    if (event.target.closest('a, [data-callback]')) toggle(false);
   };
   document.addEventListener('pointerdown', outside, { signal });
   document.addEventListener('focusin', outside, { signal });
@@ -186,7 +186,7 @@ function buildMessage(mode, s) {
     lines.push(s.dest);
     if (s.goal) lines.push('Цель поездки — ' + s.goal);
   } else {
-    lines.push('Откуда — ' + s.origin, 'Куда — ' + s.dest);
+    lines.push('Откуда — ' + s.origin, 'Куда — ' + (s.dest || 'Пока выбираю'));
   }
   if (s.start) {
     const oneWay = mode === 'air' && !s.end;
@@ -272,13 +272,20 @@ function initBooking(book) {
       button.onclick = () => edit(key);
     });
     submit.disabled = false;
-    submit.querySelector('span').textContent = meta.action;
+    const browseTours = mode === 'tour';
+    submit.querySelector('span').textContent = browseTours ? 'Найти туры' : meta.action;
+    submit.classList.toggle('whatsapp', !browseTours);
+    submit.querySelector('use').setAttribute('href', browseTours ? '#i-search' : '#i-whatsapp');
+    book.querySelector('#how').textContent = browseTours
+      ? 'Выберите страну или посмотрите все направления.'
+      : 'Проверьте заявку перед отправкой в WhatsApp.';
     tabs.forEach((tab) => tab.setAttribute('aria-pressed', String(tab.dataset.mode === mode)));
     const options = book.querySelector('[data-tour-options]');
     if (options) options.hidden = mode !== 'tour';
     if (mode === 'tour' && typeof window !== 'undefined') {
       window.currentTrip = () => ({ ...state.tour });
       window.refreshStayLinks?.();
+      window.refreshPlannerLinks?.();
     }
   }
 
@@ -472,9 +479,15 @@ function initBooking(book) {
       fields.querySelector('[data-key="dates"]').focus({ preventScroll: true });
     };
   });
+  book.querySelector('[data-direct]').onclick = () => review();
   form.onsubmit = (event) => {
     event.preventDefault();
     const s = state[mode];
+    if (mode === 'tour' && window.plannerLink) {
+      if (s.start && s.start < today()) return edit('dates');
+      location.assign(window.plannerLink(s));
+      return;
+    }
     if (!s.dest || (s.origin && cityKey(s.origin) === cityKey(s.dest))) return edit('dest', true);
     if (s.start && s.start < today()) return edit('dates');
     review();

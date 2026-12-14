@@ -283,7 +283,8 @@
     else if (sv === 'price') {
       const names = lists.compare.map((key) => hotels.get(key)).map((h) => h.name + ' · ' + h.country);
       dialog.close();
-      window.askSky({ ...window.currentTrip?.(), names });
+      if (window.quoteTour) window.quoteTour(names);
+      else window.askSky({ ...window.currentTrip?.(), names });
     }
   });
   dialog.addEventListener('click', (event) => {

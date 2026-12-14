@@ -1,0 +1,623 @@
+(() => {
+  'use strict';
+  const one = (el, s) => el.querySelector(s);
+  const all = (el, s) => Array.from(el.querySelectorAll(s));
+  const day = 86400000;
+  const shift = (date, n) => iso(new Date(Date.parse(date) + day * n));
+  const valid = (v) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v)) && iso(new Date(v)) === v;
+  const between = (s, low, high, fallback) => (/^\d+$/.test(s) && +s >= low && +s <= high ? +s : fallback);
+  const period = (a, b, year = false) =>
+    a === b ? displayDate(a, year) : displayRange({ start: a, end: b }, year);
+  const lengths = (min, max) => (min === max ? String(min) : min + ' – ' + max);
+  function nights(min, max) {
+    const label = { one: 'ночь', few: 'ночи', many: 'ночей' }[plural.select(max)];
+    return lengths(min, max) + ' ' + label;
+  }
+  const cities = skyTicketHotels.map((h) => h.country);
+  function landingQuery(t) {
+    const q = new URLSearchParams();
+    if (t.origin && t.origin !== 'Бишкек') q.set('origin', t.origin);
+    if (t.dest && t.dest !== 'Пока выбираю') {
+      const country = cities.find((c) => cityKey(c) === cityKey(t.dest));
+      q.set(country ? 'country' : 'q', country || t.dest);
+    }
+    if (t.adults && t.adults !== 2) q.set('adults', t.adults);
+    if (t.kids) q.set('kids', t.kids);
+    if (valid(t.start) && t.start >= today()) {
+      q.set('from', t.start);
+      q.set('to', t.start);
+      if (valid(t.end) && t.end > t.start) {
+        const n = (Date.parse(t.end) - Date.parse(t.start)) / day;
+        q.set('min', n);
+        q.set('max', n);
+      }
+    }
+    return q;
+  }
+  const link = (base, params) => base + (params.size ? '?' + params : '');
+  window.plannerLink = (t) => link('/podbor-tura/', landingQuery(t));
+  const hotHome = document.querySelector('[data-last-minute]');
+  let soon = 7;
+  window.refreshPlannerLinks = () => {
+    const t = window.currentTrip?.() || {};
+    const params = landingQuery(t);
+    params.delete('from');
+    params.delete('to');
+    const quick = document.querySelector('.stay-jump .goto-hot');
+    if (quick) quick.href = link('/goryashchie-tury/', params);
+    if (!hotHome) return;
+    params.delete('country');
+    params.delete('q');
+    params.set('days', soon);
+    const first = today(),
+      last = shift(first, soon - 1);
+    for (const a of all(hotHome, '.hp-all')) a.href = link('/goryashchie-tury/', params);
+    for (const a of all(hotHome, '[data-route]')) {
+      params.set('country', a.dataset.route);
+      a.href = link('/goryashchie-tury/', params);
+      one(a, '.hp-date span').textContent = period(first, last);
+    }
+    all(hotHome, '[data-days]').forEach((b) =>
+      b.setAttribute('aria-pressed', String(+b.dataset.days === soon)),
+    );
+  };
+  window.refreshPlannerLinks();
+  if (hotHome) {
+    all(hotHome, '[data-days]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          soon = +b.dataset.days;
+          window.refreshPlannerLinks();
+        }),
+    );
+    const reveal = one(hotHome, '[data-reveal]');
+    reveal.onclick = () => {
+      const expand = reveal.getAttribute('aria-expanded') !== 'true';
+      all(hotHome, '[data-route]')
+        .slice(3)
+        .forEach((a) => (a.hidden = !expand));
+      reveal.setAttribute('aria-expanded', String(expand));
+      reveal.firstChild.textContent = expand ? 'Свернуть ' : 'Показать ещё ';
+    };
+  }
+  const menu = document.querySelector('.ex-nav');
+  if (menu) {
+    const trigger = one(menu, '.ex-more');
+    function open(flag) {
+      trigger.setAttribute('aria-expanded', String(flag));
+      menu.classList.toggle('expanded', flag);
+    }
+    trigger.onclick = () => open(!menu.classList.contains('expanded'));
+    const leave = (e) => {
+      if (!menu.contains(e.target)) open(false);
+    };
+    document.addEventListener('pointerdown', leave);
+    document.addEventListener('focusin', leave);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && menu.classList.contains('expanded')) {
+        open(false);
+        if (trigger.getBoundingClientRect().width) trigger.focus();
+      }
+    });
+    menu.addEventListener('click', (e) => {
+      if (e.target.closest('a,[data-callback]')) open(false);
+    });
+  }
+
+  const root = document.querySelector('[data-tour-planner]');
+  if (!root) {
+    const ref = new URLSearchParams(location.search);
+    const activeHotel = skyTicketHotels.find((h) => h.url === location.pathname);
+    if (activeHotel && ['tour', 'hot'].includes(ref.get('plan'))) {
+      const backTo = ref.get('plan') === 'hot' ? '/goryashchie-tury/' : '/podbor-tura/';
+      const p = new URLSearchParams();
+      for (const [k, v] of ref)
+        if (
+          [
+            'country',
+            'resort',
+            'adults',
+            'kids',
+            'origin',
+            'from',
+            'to',
+            'min',
+            'max',
+            'q',
+            'hotel',
+            'meal',
+            'flight',
+            'budget',
+            'stars',
+            'feature',
+            'order',
+          ].includes(k)
+        )
+          p.append(k, v);
+      const box = document.createElement('div');
+      box.className = 'pl-detail-quote';
+      box.innerHTML = `<div><a class="link">${icon('left')} Назад к подборке</a><span></span></div><a class="btn whatsapp">${icon('whatsapp')}Запросить этот тур</a>`;
+      one(box, '.link').href = link(backTo, p);
+      const [a, b] = [p.get('from'), p.get('to')];
+      const dates = valid(a) && valid(b) && b >= a && a >= today() ? period(a, b) : 'Даты гибкие';
+      const m = between(p.get('min'), 1, 365, 6);
+      one(box, 'span').textContent = [
+        dates,
+        nights(m, between(p.get('max'), m, 365, Math.max(m, 14))),
+        party({ adults: between(p.get('adults'), 1, 99, 2), kids: between(p.get('kids'), 0, 99, 0) }),
+      ].join(' · ');
+      p.set('hotel', activeHotel.id);
+      one(box, '.btn').href = link(backTo, p) + '#quote';
+      document.querySelector('.stay-note').after(box);
+      const floating = document.querySelector('.stay-mobile-ask');
+      if (floating) {
+        floating.href = one(box, '.btn').href;
+        floating.innerHTML = icon('whatsapp') + 'Запросить этот тур';
+      }
+      const heading = document.querySelector('#enquiry h2');
+      if (heading) heading.textContent = 'Рассчитать другую поездку';
+    }
+    return;
+  }
+  const hot = root.dataset.tourPlanner === 'hot';
+  const get = (s) => one(root, s),
+    $all = (s) => all(root, s);
+  const search = get('.pl-search');
+  const { origin, country } = search.elements;
+  const side = get('#pl-filters');
+  const field = (k) => one(side, '[name="' + k + '"]');
+  const resort = field('resort'),
+    q = field('q'),
+    flight = field('flight'),
+    meal = field('meal'),
+    budget = field('budget');
+  const order = get('[name=order]');
+  const list = get('.pl-items'),
+    results = get('.pl-list');
+  const button = (k) => get('[data-open="' + k + '"] strong');
+  const cards = $all('[data-option]').map((el) => ({
+    el,
+    h: skyTicketHotels.find((h) => h.id === el.dataset.option),
+  }));
+  const ticked = (k) => all(side, '[name="' + k + '"]:checked').map((b) => b.value);
+  const current = new URLSearchParams(location.search);
+  const modal = get('dialog'),
+    form = one(modal, 'form');
+  modal.setAttribute('aria-labelledby', 'pl-title');
+  const title = one(modal, 'h2');
+  one(modal, '.dismiss').onclick = () => modal.close();
+  modal.onclick = (e) => {
+    if (e.target === modal) modal.close();
+  };
+  let size = 5,
+    chosen = '';
+  const setSelect = (node, v) => {
+    node.value = [...node.options].some((o) => o.value === v) ? v : '';
+  };
+  function readPlan(params) {
+    const first = today();
+    let from = params.get('from'),
+      to = params.get('to');
+    const days = hot && [3, 7, 14].includes(+params.get('days')) ? +params.get('days') : 0;
+    if (!valid(from) || from < first || days) {
+      from = hot ? first : '';
+      to = hot ? shift(first, (days || 7) - 1) : '';
+    }
+    if (!valid(to) || to < from || !from) to = from;
+    const min = between(params.get('min'), 1, 365, 6);
+    return {
+      from,
+      to,
+      min,
+      max: between(params.get('max'), min, 365, Math.max(min, 14)),
+      adults: between(params.get('adults'), 1, 99, 2),
+      kids: between(params.get('kids'), 0, 99, 0),
+      ages: '',
+    };
+  }
+  let plan = readPlan(current);
+  function updateResorts() {
+    for (const group of all(resort, 'optgroup')) {
+      group.hidden = !!country.value && group.label !== country.value;
+      group.disabled = group.hidden;
+    }
+    if (resort.value && resort.selectedOptions[0].parentElement.disabled) resort.value = '';
+  }
+  function hydrate() {
+    const city = current.get('origin') || '';
+    origin.value = /^[\p{L}][\p{L}\p{M} '‘’–.-]{0,49}$/u.test(city) ? city || 'Бишкек' : 'Бишкек';
+
+    setSelect(country, current.get('country'));
+    setSelect(resort, current.get('resort'));
+    updateResorts();
+    q.value = clean(current.get('q') || '').slice(0, 75);
+    setSelect(meal, current.get('meal'));
+    setSelect(flight, current.get('flight'));
+    setSelect(order, current.get('order'));
+    budget.value = between(current.get('budget'), 1, 999999999, '');
+    for (const box of all(side, '[type=checkbox]'))
+      box.checked = current.getAll(box.name).includes(box.value);
+    chosen = skyTicketHotels.find((h) => h.id === current.get('hotel'))?.id || '';
+  }
+  hydrate();
+  function params() {
+    const p = new URLSearchParams();
+    const data = {
+      origin: clean(origin.value) || 'Бишкек',
+      country: country.value,
+      resort: resort.value,
+      q: clean(q.value),
+      meal: meal.value,
+      flight: flight.value,
+      budget: budget.validity.valid ? budget.value : '',
+      order: order.value,
+      hotel: chosen,
+      from: plan.from,
+      to: plan.to,
+      min: plan.min,
+      max: plan.max,
+      adults: plan.adults,
+      kids: plan.kids,
+    };
+    const defaults = { min: 6, max: 14, adults: 2, kids: 0, origin: 'Бишкек' };
+    for (const [key, v] of Object.entries(data)) if (v && v !== defaults[key]) p.set(key, v);
+    for (const k of ['stars', 'feature']) for (const v of ticked(k)) p.append(k, v);
+    return p;
+  }
+  function summary(names = []) {
+    const { from, to, min, max, ages } = plan;
+    const stars = ticked('stars');
+    const wants = [stars.length ? stars.join(' или ') + ' ★' : '', meal.value, ...ticked('feature')];
+    const items = [
+      hot ? 'Ищу горящий тур.' : 'Хочу подобрать тур.',
+      names.length
+        ? (names.length > 1 ? 'Сравните, пожалуйста, варианты:\n' : 'Отель — ') + names.join('\n')
+        : '',
+      'Вылет — ' + (clean(origin.value) || 'Бишкек'),
+      !names.length && [country.value, resort.value, clean(q.value)].filter(Boolean).join(', '),
+      (from ? 'Дата вылета — ' + period(from, to, true) : 'Даты вылета гибкие') + ', ' + nights(min, max),
+      party(plan) + (plan.kids && ages ? ' (возраст детей — ' + ages + ')' : ''),
+      flight.value ? 'Перелёт — ' + flight.value : '',
+      wants.filter(Boolean).length ? 'Пожелания — ' + wants.filter(Boolean).join(', ') : '',
+      budget.value && budget.validity.valid
+        ? 'Бюджет на всех до ' + Number(budget.value).toLocaleString('ru') + ' сом'
+        : '',
+    ];
+    return items.filter(Boolean).join('\n');
+  }
+  window.tourSummary = () => summary(chosen ? [skyTicketHotels.find((h) => h.id === chosen).name] : []);
+  function dialog(label, markup, apply) {
+    title.textContent = label;
+    form.innerHTML = markup;
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      if (apply?.() === false) return;
+      modal.close();
+    };
+    modal.showModal();
+    modal.scrollTop = 0;
+  }
+  const applyButton = '<button type="submit" class="btn">Готово</button>';
+  function editDates() {
+    dialog(
+      'Даты вылета',
+      `<p>Укажите один день или период, когда можете вылететь.</p>
+  <div class="pl-pair"><label>С<input required name="from" type="date"></label><label>По<input type="date" name="to"></label></div>
+  <div class="pl-presets"><button type="button" data-week="0">Сегодня</button><button type="button" data-week="1">Завтра</button><button type="button" data-week="7">Ближайшие 7 дней</button></div>
+  <button type="button" class="link" data-flex>${hot ? 'Ближайшие 14 дней' : 'Даты гибкие'}</button>${applyButton}`,
+      () => {
+        Object.assign(plan, { from: f.value, to: t.value || f.value });
+        render();
+      },
+    );
+    const { from: f, to: t } = form.elements;
+    f.min = today();
+    f.value = plan.from;
+    t.value = plan.to;
+    t.min = f.value || today();
+    f.oninput = () => {
+      t.min = f.value || today();
+      if (t.value < f.value) t.value = '';
+    };
+    all(form, '[data-week]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          const n = +b.dataset.week;
+          f.value = n === 1 ? shift(today(), 1) : today();
+          t.min = f.value;
+          t.value = n === 7 ? shift(f.value, 6) : f.value;
+        }),
+    );
+    one(form, '[data-flex]').onclick = () => {
+      plan.from = hot ? today() : '';
+      plan.to = hot ? shift(today(), 13) : '';
+      modal.close();
+      render();
+    };
+  }
+  function editNights() {
+    dialog(
+      'Количество ночей',
+      `<div class="pl-pair"><label>От<input name="low" min="1" max="365" type="number" inputmode="numeric" required></label><label>До<input name="high" min="1" max="365" type="number" inputmode="numeric" required></label></div>
+ <div class="pl-presets">${[3, 5, 7, 10, 14, 21].map((n) => '<button type="button" data-length="' + n + '">' + nights(n, n) + '</button>').join('')}</div>${applyButton}`,
+      () => {
+        plan.min = +low.value;
+        plan.max = +high.value;
+        render();
+      },
+    );
+    const { low, high } = form.elements;
+    low.value = plan.min;
+    high.value = plan.max;
+    high.min = plan.min;
+    low.oninput = () => {
+      high.min = low.value || 1;
+      if (+high.value < +low.value) high.value = low.value;
+    };
+    all(form, '[data-length]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          low.value = high.value = high.min = b.dataset.length;
+        }),
+    );
+  }
+  function editGuests() {
+    dialog(
+      'Туристы',
+      `<div class="pl-pair"><label>Взрослые<input name="adults" type="number" min="1" max="99" inputmode="numeric" required></label><label>Дети<input name="kids" type="number" min="0" max="99" inputmode="numeric" required></label></div>
+ <label>Возраст детей на дату вылета<input name="ages" placeholder="Например, 4 и 7 лет" maxlength="70" autocomplete="off"></label>${applyButton}`,
+      () => {
+        Object.assign(plan, { adults: +a.value, kids: +k.value, ages: +k.value ? clean(ages.value) : '' });
+        render();
+      },
+    );
+    const { adults: a, kids: k, ages } = form.elements;
+    a.value = plan.adults;
+    k.value = plan.kids;
+    ages.value = plan.ages;
+    k.oninput = () => (ages.closest('label').hidden = !+k.value);
+    k.oninput();
+  }
+  get('[data-open=dates]').onclick = editDates;
+  get('[data-open=nights]').onclick = editNights;
+  get('[data-open=guests]').onclick = editGuests;
+
+  function canSend() {
+    if (!search.reportValidity()) return false;
+    if (!budget.validity.valid) {
+      expand(true);
+      budget.reportValidity();
+      return false;
+    }
+    return true;
+  }
+  window.quoteTour = (names = []) => {
+    if (!canSend()) return;
+    if (!names.length && chosen) {
+      const h = skyTicketHotels.find((item) => item.id === chosen);
+      if (h) names = [h.name + ' · ' + h.country + ', ' + h.resort];
+    }
+    const text =
+      'Здравствуйте, SkyTicket!\n' +
+      summary(names) +
+      '\nПодскажите, пожалуйста, наличие и итоговую стоимость на всех с перелётом.';
+    dialog(
+      hot ? 'Заявка на горящий тур' : 'Запрос стоимости тура',
+      `<p>Проверьте текст. ${plan.kids && !plan.ages ? 'Добавьте возраст детей на дату вылета. ' : ''}Сообщение отправите сами в WhatsApp.</p><textarea class="msg" rows="10" maxlength="2200" aria-label="Текст заявки"></textarea><a class="btn whatsapp" target="_blank" rel="noopener noreferrer">${icon('whatsapp')}Открыть WhatsApp</a><button type="button" class="link" data-edit>Изменить параметры</button>`,
+    );
+    const draft = one(form, 'textarea'),
+      a = one(form, 'a');
+    draft.value = text;
+    draft.oninput = () => {
+      const to = document.querySelector('a.chat');
+      if (!draft.value.trim() || !to) {
+        a.removeAttribute('href');
+        a.setAttribute('aria-disabled', 'true');
+        return;
+      }
+      const address = new URL(to.href);
+      address.searchParams.set('text', draft.value.trim());
+      a.href = address.href.replaceAll('+', '%20');
+      a.removeAttribute('aria-disabled');
+    };
+    draft.oninput();
+    one(form, '[data-edit]').onclick = () => {
+      modal.close();
+      search.scrollIntoView({ block: 'center' });
+    };
+  };
+  function sendLink(id) {
+    const p = params();
+    if (id) p.set('hotel', id);
+    if (!p.get('country') && id) p.set('country', skyTicketHotels.find((h) => h.id === id).country);
+    const address = location.origin + link(location.pathname, p);
+    dialog(
+      id ? 'Поделиться туром' : 'Поделиться подборкой',
+      `<p>Ссылка сохранит отели, даты и параметры поиска. Возраст детей в ссылку не входит.</p>
+ <input class="msg" readonly aria-label="Ссылка на подборку">
+ <button type="button" class="btn" data-copy>Копировать ссылку</button>
+ <button type="button" class="link" data-native>Поделиться</button><p role="status"></p>`,
+    );
+    const input = one(form, 'input');
+    input.value = address;
+    const native = one(form, '[data-native]');
+    native.hidden = !navigator.share;
+    const hint = one(form, '[role=status]');
+    one(form, '[data-copy]').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(address);
+        hint.textContent = 'Ссылка скопирована';
+      } catch {
+        input.select();
+        hint.textContent = 'Скопируйте выделенную ссылку.';
+      }
+    };
+    native.onclick = async () => {
+      try {
+        await navigator.share({ title: document.title, url: address });
+      } catch (e) {
+        if (e.name !== 'AbortError') input.select();
+      }
+    };
+  }
+  get('[data-share-list]').onclick = () => sendLink();
+  for (const { el, h } of cards) {
+    one(el, '[data-inquire]').onclick = () =>
+      window.quoteTour([h.name + ' · ' + h.country + ', ' + h.resort]);
+    one(el, '[data-send-link]').onclick = () => sendLink(h.id);
+  }
+  get('[data-direct-quote]').onclick = () => window.quoteTour();
+  const chipBox = get('[data-active]');
+  function chip(label, clear) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.innerHTML = icon('close');
+    b.prepend(document.createTextNode(label + ' '));
+    b.setAttribute('aria-label', 'Убрать ' + label);
+    b.onclick = () => {
+      clear();
+      render();
+    };
+    chipBox.append(b);
+  }
+  function active() {
+    chipBox.replaceChildren();
+    if (chosen) chip(skyTicketHotels.find((h) => h.id === chosen).name, () => (chosen = ''));
+    for (const f of [resort, q, meal, flight, budget])
+      if (f.value) chip(f === budget ? 'до ' + f.value + ' сом' : f.value, () => (f.value = ''));
+    for (const box of all(side, 'input:checked'))
+      chip(box.value + (box.name === 'stars' ? ' ★' : ''), () => (box.checked = false));
+  }
+  function render(keep = false) {
+    if (!keep) size = 5;
+    const { from, to, min, max } = plan;
+    const dates = from ? period(from, to) : 'Даты гибкие';
+    const duration = nights(min, max);
+    button('dates').textContent = dates;
+    button('nights').textContent = lengths(min, max);
+    button('guests').textContent = party(plan);
+    $all('[data-days]').forEach((b) =>
+      b.setAttribute('aria-pressed', String(from === today() && to === shift(today(), +b.dataset.days - 1))),
+    );
+    const p = params();
+    const url = link(location.pathname, p);
+    if (url !== location.pathname + location.search) history.replaceState(null, '', url);
+    const swap = new URLSearchParams(p);
+    swap.delete('from');
+    swap.delete('to');
+    get('[data-swap]').href = link(hot ? '/podbor-tura/' : '/goryashchie-tury/', swap);
+    const features = ticked('feature'),
+      stars = ticked('stars');
+    if (meal.value.includes('всё включено') || meal.value === 'Всё включено') features.push('Всё включено');
+    const matching = cards.filter(
+      ({ h }) =>
+        (!chosen || h.id === chosen) &&
+        (!country.value || country.value === h.country) &&
+        (!resort.value || h.resort.split(',')[0] === resort.value) &&
+        (!stars.length || stars.includes(String(h.stars))) &&
+        features.every((f) => h.features.includes(f)) &&
+        window.hotelMatches(h, q.value),
+    );
+    if (order.value === 'stars') matching.sort((a, b) => b.h.stars - a.h.stars);
+    if (order.value === 'az') matching.sort((a, b) => a.h.name.localeCompare(b.h.name));
+    if (order.value === 'country') matching.sort((a, b) => a.h.country.localeCompare(b.h.country, 'ru'));
+    for (const { el } of cards) el.hidden = true;
+    matching.forEach(({ el, h }, index) => {
+      el.hidden = index >= size;
+      one(el, '[data-flight]').textContent = (clean(origin.value) || 'Бишкек') + ' → ' + h.country;
+      one(el, '[data-stay]').textContent = dates + ' · ' + duration;
+      const request = new URLSearchParams(p);
+      request.set('plan', hot ? 'hot' : 'tour');
+      if (from && from === to && min === max) {
+        request.set('start', from);
+        request.set('end', shift(from, min));
+      }
+      all(el, '[data-view]').forEach((a) => (a.href = link(h.url, request)));
+      list.append(el);
+    });
+    const count = matching.length;
+    get('[data-total]').textContent =
+      count + ' ' + { one: 'отель', few: 'отеля', many: 'отелей' }[plural.select(count)];
+    get('.pl-none').hidden = count > 0;
+    get('.pl-next').hidden = count <= size;
+    list.hidden = !count;
+    active();
+  }
+  function expand(flag) {
+    side.classList.toggle('is-open', flag);
+    get('.pl-tune').setAttribute('aria-expanded', String(flag));
+  }
+  function showResults() {
+    expand(false);
+    results.scrollIntoView({ block: 'start' });
+  }
+  get('.pl-tune').onclick = () => {
+    const on = !side.classList.contains('is-open');
+    expand(on);
+    if (on) side.scrollIntoView({ block: 'start' });
+  };
+  get('.pl-apply').onclick = () => {
+    if (canSend()) showResults();
+  };
+  $all('[data-clear]').forEach(
+    (b) =>
+      (b.onclick = () => {
+        for (const f of [resort, q, flight, meal, budget, order]) f.value = '';
+        for (const box of all(side, 'input:checked')) box.checked = false;
+        chosen = '';
+        render();
+      }),
+  );
+  get('.pl-next').onclick = () => {
+    const seen = size;
+    size += 5;
+    render(true);
+    const card = all(list, 'article:not([hidden])')[seen];
+    card?.querySelector('a')?.focus({ preventScroll: true });
+    card?.scrollIntoView({ block: 'start' });
+  };
+  $all('[data-days]').forEach(
+    (b) =>
+      (b.onclick = () => {
+        plan.from = today();
+        plan.to = shift(today(), +b.dataset.days - 1);
+        render();
+      }),
+  );
+  country.onchange = () => {
+    chosen = '';
+    resort.value = '';
+    updateResorts();
+    render();
+  };
+  origin.onfocus = () => origin.select();
+  origin.oninput = () => {
+    origin.setCustomValidity(
+      /^[\p{L}][\p{L}\p{M} '‘’–.-]{0,49}$/u.test(clean(origin.value)) ? '' : 'Введите город вылета.',
+    );
+  };
+  origin.onchange = () => {
+    if (origin.validity.valid) render();
+  };
+  order.onchange = () => render();
+  side.oninput = (e) => {
+    if (e.target === resort || e.target === q) chosen = '';
+    render();
+  };
+  search.onsubmit = (e) => {
+    e.preventDefault();
+    if (!canSend()) return;
+    render();
+    showResults();
+  };
+  const directQuote = location.hash === '#quote';
+  render();
+  if (directQuote && chosen) {
+    history.replaceState(null, '', location.pathname + location.search);
+    one(cards.find(({ h }) => h.id === chosen).el, '[data-inquire]').click();
+  }
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) render(true);
+  });
+})();
