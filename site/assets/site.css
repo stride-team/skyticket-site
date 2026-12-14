@@ -6,6 +6,9 @@
 }
 :root {
   --blue: #076ed2;
+  --whatsapp: #008640;
+  --whatsapp-hover: #007337;
+  --whatsapp-active: #005e2d;
   --ink: #0b2341;
   --letter: #495f78;
   --soft: #f1f7fd;
@@ -211,6 +214,33 @@ header {
 }
 .btn:active {
   transform: scale(0.978);
+}
+.btn.whatsapp {
+  background: var(--whatsapp);
+}
+.btn.whatsapp:hover:not([aria-disabled='true']) {
+  background: var(--whatsapp-hover);
+  box-shadow: 0 5px 18px #0073372b;
+}
+.btn.whatsapp:active:not([aria-disabled='true']) {
+  background: var(--whatsapp-active);
+}
+.btn.whatsapp[aria-disabled='true'] {
+  box-shadow: none;
+  transform: none;
+}
+.whatsapp:focus-visible {
+  outline-color: var(--whatsapp);
+}
+.foot a.whatsapp,
+.help .whatsapp .icon,
+.link.whatsapp {
+  color: var(--whatsapp-hover);
+}
+.foot a.whatsapp:hover,
+.help .whatsapp:hover h3,
+.link.whatsapp:hover {
+  color: var(--whatsapp-active);
 }
 .btn.light {
   background: white;

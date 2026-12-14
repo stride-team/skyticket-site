@@ -406,7 +406,7 @@ function initBooking(book) {
       <textarea class="msg" aria-label="Текст сообщения" aria-describedby="wa-hint" rows="7" maxlength="1200"></textarea>
       ${budgetField}
       <p class="entry-error" role="alert"></p>
-      <a class="btn done" target="_blank" rel="noopener noreferrer">${icon('whatsapp')}Открыть WhatsApp</a>`,
+      <a class="btn done whatsapp" target="_blank" rel="noopener noreferrer">${icon('whatsapp')}Открыть WhatsApp</a>`,
     );
     const body = find('textarea');
     const budget = find('[name="budget"]');
