@@ -413,6 +413,7 @@ html:has(.stay-zoom[open], .sv-dialog[open], .sheet[open]) {
 }
 .stay-search fieldset:first-child {
   flex: none;
+  max-width: 100%;
 }
 .stay-search legend {
   font-size: 0.9rem;
@@ -443,6 +444,20 @@ html:has(.stay-zoom[open], .sv-dialog[open], .sheet[open]) {
   accent-color: var(--blue);
   width: 16px;
   height: 16px;
+}
+.stay-controls.stay-categories {
+  gap: 5px;
+}
+.stay-controls.stay-categories label {
+  flex: 1 0 3.2rem;
+  max-width: 5rem;
+  min-height: 40px;
+  padding: 7px 3px;
+  justify-content: center;
+  gap: 4px;
+  border-radius: 11px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 .stay-trip {
   margin-top: 16px;

@@ -346,20 +346,6 @@
 .pl-filters fieldset label:hover {
   color: var(--blue);
 }
-.pl-stars {
-  display: flex;
-  gap: 10px;
-}
-.pl-stars label {
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  padding: 7px 13px;
-  font-weight: 700;
-}
-.pl-stars label:has(:checked) {
-  background: var(--soft);
-  border-color: #9ac7fa;
-}
 .pl-filters p {
   font-size: 0.82rem;
 }
