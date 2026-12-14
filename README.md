@@ -1,1 +1,0 @@
-# skyticket-site

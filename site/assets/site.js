@@ -1,0 +1,602 @@
+'use strict';
+
+// The single-file preview swaps pages without reloading the document.
+let pageEvents;
+function init() {
+  pageEvents?.abort();
+  pageEvents = new AbortController();
+  initNavigation(pageEvents.signal);
+  const hero = document.querySelector('.hero');
+  const booking = document.querySelector('#booking');
+  if (hero) initGallery(hero);
+  if (booking) initBooking(booking);
+}
+
+function initNavigation(signal) {
+  const trigger = document.querySelector('#burger');
+  const menu = document.querySelector('#menu');
+  if (!trigger || !menu) return;
+
+  function toggle(open) {
+    trigger.setAttribute('aria-expanded', String(open));
+    trigger.setAttribute('aria-label', open ? 'Закрыть меню' : 'Меню');
+    menu.classList.toggle('open', open);
+    if (open) menu.querySelector('a')?.focus({ preventScroll: true });
+  }
+  const isOpen = () => menu.classList.contains('open');
+  const outside = ({ target }) => {
+    if (isOpen() && !menu.contains(target) && !trigger.contains(target)) toggle(false);
+  };
+  trigger.onclick = () => toggle(!isOpen());
+  menu.onclick = (event) => {
+    if (event.target.closest('a')) toggle(false);
+  };
+  document.addEventListener('pointerdown', outside, { signal });
+  document.addEventListener('focusin', outside, { signal });
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key === 'Escape' && isOpen()) {
+        toggle(false);
+        trigger.focus();
+      }
+    },
+    { signal },
+  );
+  matchMedia('(max-width: 930px)').addEventListener('change', () => toggle(false), { signal });
+}
+
+function initGallery(hero) {
+  const slides = [...hero.querySelectorAll('.scene')];
+  const dots = hero.querySelectorAll('.track b');
+  const link = hero.querySelector('.location');
+  const label = link?.querySelector('span');
+  if (!slides.length || !label) return;
+  let index = Math.max(
+    0,
+    slides.findIndex((item) => item.classList.contains('on')),
+  );
+  function move(step) {
+    index = (index + step + slides.length) % slides.length;
+    const target = slides[index];
+    if (target.dataset.src && !target.getAttribute('src')) {
+      target.src = target.dataset.src;
+    }
+    slides.forEach((slide, i) => {
+      slide.classList.toggle('on', i === index);
+      slide.setAttribute('aria-hidden', String(i !== index));
+      dots[i]?.classList.toggle('on', i === index);
+    });
+    const { name, page } = slides[index].dataset;
+    label.textContent = name;
+    link.setAttribute('href', page);
+  }
+  move(0);
+  hero.querySelectorAll('button[data-dir]').forEach((button) => {
+    button.onclick = () => move(Number(button.dataset.dir));
+  });
+  hero.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowLeft') move(-1);
+    if (event.key === 'ArrowRight') move(1);
+  });
+  let touch;
+  hero.addEventListener(
+    'touchstart',
+    (event) => {
+      touch = event.touches.length === 1 && !event.target.closest('button, a') ? event.touches[0] : null;
+    },
+    { passive: true },
+  );
+  hero.addEventListener(
+    'touchcancel',
+    () => {
+      touch = null;
+    },
+    { passive: true },
+  );
+  hero.addEventListener(
+    'touchend',
+    (event) => {
+      const end = event.changedTouches[0];
+      if (!touch || touch.identifier !== end.identifier) return;
+      const dx = end.clientX - touch.clientX;
+      const dy = end.clientY - touch.clientY;
+      touch = null;
+      if (Math.abs(dx) >= 55 && Math.abs(dx) > 2 * Math.abs(dy)) move(dx < 0 ? 1 : -1);
+    },
+    { passive: true },
+  );
+}
+
+const services = {
+  tour: {
+    action: 'Подобрать тур',
+    guests: 'Туристы',
+    dates: 'Даты тура',
+    dest: 'Страна, город',
+    choices: ['Турция', 'ОАЭ', 'Вьетнам', 'Мальдивы', 'Таиланд', 'Пока выбираю'],
+    intro: 'Хочу подобрать тур.',
+    hint: 'Можно добавить пожелания к отелю и питанию.',
+  },
+  air: {
+    action: 'Подобрать рейс',
+    guests: 'Пассажиры',
+    dates: 'Даты полёта',
+    dest: 'Город прилёта',
+    choices: ['Стамбул', 'Дубай', 'Пхукет', 'Москва', 'Анталья', 'Ташкент'],
+    intro: 'Помогите подобрать авиабилеты.',
+    hint: 'Укажите в сообщении, нужен ли багаж и сколько будет чемоданов.',
+  },
+  visa: {
+    action: 'Узнать о визе',
+    guests: 'Заявители',
+    dates: 'Дата поездки',
+    dest: 'Шенген или США',
+    choices: ['Шенгенская виза', 'Виза в США'],
+    intro: 'Нужна консультация по визе.',
+    hint: 'Можно добавить страны поездки. Для консультации не нужны паспортные данные.',
+  },
+};
+
+const icon = (name) => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+const plural = new Intl.PluralRules('ru');
+const adults = { one: 'взрослый', few: 'взрослых', many: 'взрослых' };
+const children = { one: 'ребёнок', few: 'ребёнка', many: 'детей' };
+function party(s) {
+  const main = `${s.adults} ${adults[plural.select(s.adults)]}`;
+  return s.kids ? `${main} + ${s.kids} ${children[plural.select(s.kids)]}` : main;
+}
+
+// All trip dates are calendar days. Store ISO dates and do arithmetic in UTC
+// so a change of time zone or daylight saving cannot move a booking by a day.
+const bishkekDate = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Bishkek',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+const monthName = new Intl.DateTimeFormat('ru', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const shortDate = new Intl.DateTimeFormat('ru', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const today = () => bishkekDate.format(new Date());
+const iso = (date) => date.toISOString().slice(0, 10);
+function displayDate(day, year = false) {
+  const text = shortDate.format(new Date(day)).replaceAll('.', '');
+  return year ? `${text} ${day.slice(0, 4)}` : text;
+}
+function displayRange({ start, end }, year = false) {
+  if (!start) return '';
+  return displayDate(start, year) + (end ? ' – ' + displayDate(end, year) : '');
+}
+
+const cityKey = (text) =>
+  text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/[^\p{L}\p{N}]/gu, '');
+const clean = (text) =>
+  text
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069]/g, '')
+    .trim()
+    .replace(/\s+/g, ' ');
+
+function buildMessage(mode, s) {
+  const lines = ['Здравствуйте, SkyTicket!', services[mode].intro];
+  if (mode === 'visa') {
+    lines.push(s.dest);
+    if (s.goal) lines.push('Цель поездки — ' + s.goal);
+  } else {
+    lines.push('Откуда — ' + s.origin, 'Куда — ' + s.dest);
+  }
+  if (s.start) {
+    const oneWay = mode === 'air' && !s.end;
+    lines.push((s.end ? 'Даты — ' : 'Дата — ') + displayRange(s, true) + (oneWay ? ' (в одну сторону)' : ''));
+  } else {
+    lines.push('Даты пока гибкие.');
+  }
+  lines.push(party(s));
+  if (mode !== 'visa') lines.push('Подскажите варианты и итоговую стоимость на всех.');
+  return lines.join('\n');
+}
+
+function initBooking(book) {
+  const form = book.querySelector('#request');
+  const fields = book.querySelector('#inputs');
+  const tabs = book.querySelectorAll('.services button[data-mode]');
+  const submit = form.querySelector('.submit');
+  const state = {
+    tour: { origin: 'Бишкек', adults: 2, kids: 0 },
+    air: { origin: 'Бишкек', adults: 1, kids: 0 },
+    visa: { adults: 1, kids: 0 },
+  };
+  let mode = book.dataset.mode;
+  state[mode].dest = book.dataset.default || '';
+  const recipient = book.dataset.whatsapp || document.querySelector('a.chat')?.pathname.slice(1);
+
+  const dialog = document.createElement('dialog');
+  dialog.className = 'sheet';
+  dialog.setAttribute('aria-labelledby', 'dialog-title');
+  book.append(dialog);
+  const find = (selector) => dialog.querySelector(selector);
+  dialog.onclick = (event) => {
+    if (event.target === dialog) dialog.close();
+  };
+
+  function show(title, body) {
+    // Markup comes only from templates below. User text is always assigned
+    // through .value or .textContent, never interpolated into HTML.
+    dialog.innerHTML = `<div class="dialog-body">
+      <div class="dialog-head">
+        <h2 id="dialog-title"></h2>
+        <button class="dismiss" type="button" aria-label="Закрыть">${icon('close')}</button>
+      </div>${body}</div>`;
+    find('h2').textContent = title;
+    find('.dismiss').onclick = () => dialog.close();
+    if (!dialog.open) dialog.showModal();
+    else find('.dismiss').focus({ preventScroll: true });
+    dialog.scrollTop = 0;
+  }
+
+  // Reuse the same buttons after each edit to preserve keyboard focus.
+  function render() {
+    const s = state[mode];
+    const meta = services[mode];
+    const visa = mode === 'visa';
+    const descriptors = [
+      visa
+        ? ['dest', 'passport', 'Тип визы', s.dest, meta.dest]
+        : ['origin', 'pin', 'Откуда', s.origin, 'Город вылета'],
+      visa
+        ? ['goal', 'globe', 'Цель поездки', s.goal, 'Выберите цель']
+        : ['dest', 'globe', 'Куда', s.dest, meta.dest],
+      ['dates', 'cal', meta.dates, displayRange(s), visa ? 'Выбрать дату' : 'Выбрать даты'],
+      ['guests', 'users', meta.guests, party(s)],
+    ];
+    if (!fields.childElementCount) {
+      fields.innerHTML = descriptors
+        .map(
+          () => `<button type="button" class="field" aria-haspopup="dialog">
+        ${icon('pin')}<span><small></small><strong></strong></span></button>`,
+        )
+        .join('');
+    }
+    descriptors.forEach(([key, symbol, title, value, placeholder], index) => {
+      const button = fields.children[index];
+      button.disabled = false;
+      button.dataset.key = key;
+      button.querySelector('use').setAttribute('href', '#i-' + symbol);
+      button.querySelector('small').textContent = title;
+      const label = button.querySelector('strong');
+      label.textContent = value || placeholder;
+      label.classList.toggle('placeholder', !value);
+      button.onclick = () => edit(key);
+    });
+    submit.disabled = false;
+    submit.querySelector('span').textContent = meta.action;
+    tabs.forEach((tab) => tab.setAttribute('aria-pressed', String(tab.dataset.mode === mode)));
+  }
+
+  function commit(changes) {
+    Object.assign(state[mode], changes);
+    render();
+    dialog.close();
+  }
+
+  function edit(key, next = false) {
+    if (key === 'dates') return calendar(mode, state[mode], show, find, commit);
+    if (key === 'guests') return editGuests();
+    const s = state[mode];
+    const origin = key === 'origin';
+    const goal = key === 'goal';
+    const visa = mode === 'visa';
+    const choices = origin
+      ? ['Бишкек', 'Ош', 'Алматы', 'Ташкент']
+      : goal
+        ? ['Туризм', 'В гости', 'Деловая поездка', 'Другая цель']
+        : services[mode].choices;
+    const title = origin ? 'Откуда летим?' : goal ? 'Цель поездки' : visa ? 'Выберите визу' : 'Куда летим?';
+    const placeholder = origin ? 'Город вылета' : services[mode].dest;
+    const formMarkup = visa
+      ? ''
+      : `<form class="entry" novalidate>
+      <input type="text" maxlength="70" required aria-label="${placeholder}" placeholder="${placeholder}"
+        aria-describedby="place-error" autocomplete="off" autocapitalize="words">
+      <button class="btn" type="submit">Выбрать</button></form>`;
+    show(
+      title,
+      formMarkup +
+        `<p class="entry-error" id="place-error" role="alert"></p>
+      <div class="choices">${choices
+        .map(
+          (label) =>
+            `<button type="button">${icon(goal ? 'globe' : visa ? 'passport' : 'pin')}${label}</button>`,
+        )
+        .join('')}</div>`,
+    );
+
+    const input = find('.entry input');
+    const error = find('#place-error');
+    function choose(text) {
+      const value = clean(text);
+      if (input) {
+        const opposite = origin ? s.dest : s.origin;
+        if (!/\p{L}/u.test(value) || /[<>]/.test(value)) {
+          error.textContent = origin ? 'Введите город вылета.' : 'Введите название направления.';
+        } else if (opposite && cityKey(value) === cityKey(opposite)) {
+          error.textContent = 'Укажите разные города вылета и прилёта.';
+        } else {
+          error.textContent = '';
+        }
+        if (error.textContent) {
+          input.setAttribute('aria-invalid', 'true');
+          input.focus();
+          return;
+        }
+      }
+      commit({ [key]: value });
+      if (next) form.requestSubmit();
+    }
+    if (input) {
+      input.value = s[key] || '';
+      input.oninput = () => {
+        error.textContent = '';
+        input.removeAttribute('aria-invalid');
+      };
+      input.focus();
+      input.select();
+      find('.entry').onsubmit = (event) => {
+        event.preventDefault();
+        choose(input.value);
+      };
+    }
+    dialog.querySelectorAll('.choices button').forEach((button, i) => {
+      button.setAttribute('aria-pressed', String(choices[i] === s[key]));
+      button.onclick = () => choose(choices[i]);
+    });
+  }
+
+  function editGuests() {
+    const s = state[mode];
+    const draft = { adults: s.adults, kids: s.kids };
+    const labels = [
+      ['adults', 'Взрослые', 1],
+      ['kids', 'Дети', 0],
+    ];
+    show(
+      services[mode].guests,
+      labels
+        .map(
+          ([, label]) => `
+      <div class="counter"><span>${label}</span><div>
+        <button aria-label="Уменьшить — ${label}">${icon('minus')}</button>
+        <b aria-live="polite"></b>
+        <button aria-label="Увеличить — ${label}">${icon('plus')}</button>
+      </div></div>`,
+        )
+        .join('') + '<button class="btn done">Готово</button>',
+    );
+    dialog.querySelectorAll('.counter').forEach((counter, i) => {
+      const [key, , min] = labels[i];
+      const [minus, plus] = counter.querySelectorAll('button');
+      function change(amount) {
+        draft[key] = Math.max(min, Math.min(99, draft[key] + amount));
+        minus.disabled = draft[key] === min;
+        plus.disabled = draft[key] === 99;
+        counter.querySelector('b').textContent = draft[key];
+      }
+      minus.onclick = () => change(-1);
+      plus.onclick = () => change(1);
+      change(0);
+    });
+    find('.done').onclick = () => commit(draft);
+  }
+
+  function review() {
+    const s = state[mode];
+    const original = buildMessage(mode, s);
+    const budgetField =
+      mode === 'visa'
+        ? ''
+        : `<label>Бюджет на всех, если известен
+      <input class="msg" name="budget" maxlength="60" placeholder="Например, 150 000 сом" autocomplete="off">
+    </label>`;
+    show(
+      'Заявка в WhatsApp',
+      `<p class="hint" id="wa-hint">Проверьте текст. ${services[mode].hint}</p>
+      <textarea class="msg" aria-label="Текст сообщения" aria-describedby="wa-hint" rows="7" maxlength="1200"></textarea>
+      ${budgetField}
+      <p class="entry-error" role="alert"></p>
+      <a class="btn done" target="_blank" rel="noopener noreferrer">${icon('whatsapp')}Открыть WhatsApp</a>`,
+    );
+    const body = find('textarea');
+    const budget = find('[name="budget"]');
+    const link = find('.done');
+    const error = find('.entry-error');
+
+    // Keep edits in this page only. Never reuse an old route for new parameters.
+    body.value = s.original === original ? s.draft : original;
+    if (budget) budget.value = s.budget || '';
+    function sync() {
+      s.original = original;
+      s.draft = body.value;
+      s.budget = clean(budget?.value || '');
+      const message = body.value.trim();
+      let warning = '';
+      if (!/^\d{8,15}$/.test(recipient))
+        warning = 'Не удалось определить номер. Свяжитесь с нами через раздел «Контакты».';
+      else if (!message) warning = 'Введите текст сообщения.';
+      error.textContent = warning;
+      body.setAttribute('aria-invalid', String(!message));
+      link.setAttribute('aria-disabled', String(Boolean(warning)));
+      if (warning) {
+        link.removeAttribute('href');
+        return;
+      }
+      const text = message + (s.budget ? '\nБюджет на всех — ' + s.budget : '');
+      const url = new URL('https://wa.me/' + recipient);
+      url.searchParams.set('text', text);
+      link.href = url.href.replaceAll('+', '%20');
+    }
+    body.oninput = sync;
+    if (budget) budget.oninput = sync;
+    sync();
+  }
+
+  tabs.forEach((tab) => {
+    tab.onclick = () => {
+      mode = tab.dataset.mode;
+      render();
+    };
+  });
+  document.querySelectorAll('.route[data-city]').forEach((button) => {
+    button.onclick = () => {
+      mode = 'air';
+      state.air.origin = 'Бишкек';
+      state.air.dest = button.dataset.city;
+      render();
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      book.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
+      fields.querySelector('[data-key="dates"]').focus({ preventScroll: true });
+    };
+  });
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const s = state[mode];
+    if (!s.dest || (s.origin && cityKey(s.origin) === cityKey(s.dest))) return edit('dest', true);
+    if (s.start && s.start < today()) return edit('dates');
+    review();
+  };
+  render();
+}
+
+function calendar(mode, saved, show, find, commit) {
+  const visa = mode === 'visa';
+  const air = mode === 'air';
+  const firstDay = today();
+  const expired = saved.start && saved.start < firstDay;
+  let start = expired ? null : saved.start;
+  let end = expired ? null : saved.end;
+  let cursor = end || start || firstDay;
+  let month = cursor.slice(0, 7);
+  const days = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+
+  show(
+    services[mode].dates,
+    `<p class="hint" aria-live="polite"></p>
+    <div class="month">
+      <button aria-label="Предыдущий месяц">${icon('left')}</button>
+      <b aria-live="polite"></b>
+      <button aria-label="Следующий месяц">${icon('right')}</button>
+    </div>
+    <div class="days" role="group" aria-label="Календарь"></div>
+    <div class="actions"><button class="clear">Сбросить</button><button class="done btn">Готово</button></div>`,
+  );
+  const previous = find('.month button:first-child');
+  const next = find('.month button:last-child');
+  const grid = find('.days');
+  const done = find('.done');
+  const hint = find('.hint');
+
+  function select(day) {
+    cursor = day;
+    if (visa || !start || end || day < start || (!air && day === start)) {
+      start = day;
+      end = null;
+    } else {
+      end = day;
+    }
+    draw(true);
+  }
+  function draw(focus = false) {
+    const first = new Date(month + '-01');
+    const offset = (first.getUTCDay() + 6) % 7;
+    const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0));
+    find('.month b').textContent = monthName.format(first);
+    previous.disabled = month <= firstDay.slice(0, 7);
+    if (!start) {
+      hint.textContent = visa ? 'Когда планируете поездку?' : 'Выберите дату вылета.';
+      if (expired) hint.textContent = 'Прежняя дата уже прошла. ' + hint.textContent;
+    } else {
+      hint.textContent = displayRange({ start, end }, true);
+      if (!visa && !end)
+        hint.textContent += air
+          ? ' · Выберите дату возвращения или нажмите «В одну сторону».'
+          : ' · Выберите дату возвращения.';
+    }
+    grid.innerHTML =
+      days.map((name) => `<span aria-hidden="true">${name}</span>`).join('') +
+      '<span aria-hidden="true"></span>'.repeat(offset);
+    let active;
+    for (let n = 1; n <= last.getUTCDate(); n++) {
+      const day = month + '-' + String(n).padStart(2, '0');
+      const button = document.createElement('button');
+      const selected = day === start || day === end;
+      button.textContent = n;
+      button.disabled = day < firstDay;
+      button.setAttribute('aria-label', displayDate(day, true));
+      button.setAttribute('aria-pressed', String(selected));
+      if (day === firstDay) button.setAttribute('aria-current', 'date');
+      if (selected) button.className = 'selected';
+      else if (end && day > start && day < end) button.className = 'range';
+      button.tabIndex = day === cursor ? 0 : -1;
+      if (day === cursor) active = button;
+      button.onclick = () => select(day);
+      grid.append(button);
+    }
+    done.textContent = air && start && !end ? 'В одну сторону' : 'Готово';
+    done.disabled = Boolean(mode === 'tour' && start && !end);
+    if (focus) active?.focus({ preventScroll: true });
+  }
+  function moveMonth(delta, focus = false) {
+    const current = new Date(cursor);
+    const year = current.getUTCFullYear();
+    const target = current.getUTCMonth() + delta;
+    const limit = new Date(Date.UTC(year, target + 1, 0)).getUTCDate();
+    const date = iso(new Date(Date.UTC(year, target, Math.min(current.getUTCDate(), limit))));
+    cursor = date < firstDay ? firstDay : date;
+    month = cursor.slice(0, 7);
+    draw(focus);
+  }
+
+  grid.onkeydown = (event) => {
+    const { key } = event;
+    if (key === 'PageUp' || key === 'PageDown') {
+      event.preventDefault();
+      return moveMonth(key === 'PageUp' ? -1 : 1, true);
+    }
+    const day = new Date(cursor);
+    const weekday = (day.getUTCDay() + 6) % 7;
+    const delta = {
+      ArrowLeft: -1,
+      ArrowRight: 1,
+      ArrowDown: 7,
+      ArrowUp: -7,
+      Home: -weekday,
+      End: 6 - weekday,
+    }[key];
+    if (typeof delta !== 'number') return;
+    event.preventDefault();
+    day.setUTCDate(day.getUTCDate() + delta);
+    cursor = iso(day) < firstDay ? firstDay : iso(day);
+    month = cursor.slice(0, 7);
+    draw(true);
+  };
+  previous.onclick = () => moveMonth(-1);
+  next.onclick = () => moveMonth(1);
+  find('.clear').onclick = () => {
+    start = end = null;
+    cursor = firstDay;
+    month = cursor.slice(0, 7);
+    draw();
+  };
+  done.onclick = () => {
+    if (start && start < today()) {
+      hint.textContent = 'Дата уже прошла. Выберите другую дату.';
+      return;
+    }
+    commit({ start, end });
+  };
+  draw();
+}
+
+init();

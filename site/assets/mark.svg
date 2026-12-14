@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 226 226" fill="#086fb1" role="img" aria-label="SkyTicket">
+<defs><linearGradient id="o" x1="0.8" y1="0" x2=".27" y2=".85"><stop stop-color="#438dcb"/><stop offset="1" stop-color="#005992"/></linearGradient></defs>
+<path fill="url(#o)" d="M1 117A113 113 0 1 1 11 160C48 172 99 185 140 157 89 154 17 155 1 117Z"/>
+<path fill="white" d="M141 111Q144 110 147 112L181 130 205 117Q211 114 211 120Q211 122 208 123L185 136 183 174 179 179 175 149 172 144 147 157 145 172 142 167 141 157 129 145 132 144 145 151 169 136 166 131Z"/>
+</svg>
