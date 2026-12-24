@@ -9,9 +9,12 @@
   const ids = params.getAll('id');
   const id = ids.length === 1 && /^tourvisor-[0-9a-f]{24}$/.test(ids[0]) ? ids[0] : '';
   const back = params.get('back');
-  if (back && (back === catalog || back.startsWith(catalog + '?')) && !/[#\\\u0000-\u001f\u007f]/.test(back)) {
-    root.querySelectorAll('[data-tour-back]').forEach(link => { link.href = back; });
-  }
+  const validBack = back && (back === catalog || back.startsWith(catalog + '?')) && !/[#\\\u0000-\u001f\u007f]/.test(back);
+  const returnURL = validBack ? back + (id ? '#' + id : '') : catalog;
+  root.querySelectorAll('[data-tour-back]').forEach(link => {
+    link.href = returnURL;
+    link.hidden = false;
+  });
 
   const find = (selector) => root.querySelector(selector);
   const title = find('[data-tour-title]');

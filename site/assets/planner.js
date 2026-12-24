@@ -280,6 +280,11 @@
       ? Math.min(Number(values[0]), Number.MAX_SAFE_INTEGER) : 1;
   };
   let livePage = hot ? readPage(current) : 1;
+  function detailReturnId() {
+    const id = location.hash.slice(1) || history.state?.liveTour;
+    return /^tourvisor-[0-9a-f]{24}$/.test(id) ? id : '';
+  }
+  let tourToRestore = hot ? detailReturnId() : '';
   function pageURL(page) {
     const query = params();
     if (page > 1) query.set('page', page);
@@ -490,7 +495,7 @@
   };
   function tourURL(offer, includeBack = false) {
     const params = new URLSearchParams({ id: offer.id });
-    if (includeBack && location.pathname === '/goryashchie-tury/' && location.search) {
+    if (includeBack && location.pathname === '/goryashchie-tury/') {
       params.set('back', location.pathname + location.search);
     }
     return '/goryashchie-tury/tur/?' + params;
@@ -604,6 +609,7 @@
 
   function liveTourCard(offer) {
     const item = document.createElement('li');
+    item.id = offer.id;
     const card = liveCard.content.firstElementChild.cloneNode(true);
     const editorialHotel = exactHotels.get(offer.country + ':' + hotelKey(offer.hotel));
     const photo = one(card, 'img');
@@ -639,6 +645,11 @@
       const link = document.createElement('a');
       link.className = slot.className;
       link.href = tourURL(offer, true);
+      link.addEventListener('click', (event) => {
+        if (!event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+          history.replaceState({ ...history.state, liveTour: offer.id }, '');
+        }
+      });
       if (slot.contains(photo)) link.setAttribute('aria-label', 'Подробнее о туре в ' + hotelTitle(offer.hotel));
       link.append(...slot.childNodes);
       slot.replaceWith(link);
@@ -739,8 +750,25 @@
     go(livePage + 1, 'Следующая страница', '›', true);
   }
 
+  function restoreTour(list) {
+    if (!tourToRestore || liveOffers === undefined || (liveFetchFailed && !list.children.length)) return;
+    const card = Array.from(list.children).find((item) => item.id === tourToRestore);
+    tourToRestore = '';
+    history.replaceState(null, '', pageURL(livePage));
+    requestAnimationFrame(() => {
+      if (card?.isConnected) {
+        one(card, '.pl-links a').focus({ preventScroll: true });
+        card.scrollIntoView({ block: 'center', behavior: 'instant' });
+      } else {
+        get('[data-total]').focus({ preventScroll: true });
+        results.scrollIntoView({ block: 'start', behavior: 'instant' });
+      }
+    });
+  }
+
   function renderLive(keep) {
     if (!live) return;
+    const wasNumberedPage = !keep && livePage > 1;
     if (!keep) livePage = 1;
     const list = one(live, '[data-live-list]');
     const status = one(live, '[data-live-status]');
@@ -789,7 +817,10 @@
     const pages = Math.max(1, Math.ceil(matching.length / livePageSize));
     if (liveOffers !== undefined && !(liveFetchFailed && !available.length)) livePage = Math.min(livePage, pages);
     const url = pageURL(livePage);
-    if (url !== location.pathname + location.search) history.replaceState(null, '', url);
+    if (url !== location.pathname + location.search) {
+      if (wasNumberedPage) history.pushState(null, '', url);
+      else history.replaceState(null, '', url);
+    }
     const offset = (livePage - 1) * livePageSize;
     range.hidden = !matching.length;
     range.textContent = matching.length
@@ -805,6 +836,7 @@
       liveFetchFailed ? 'Цены сейчас недоступны. Напишите менеджеру, чтобы проверить варианты.' :
       'В каталоге нет цен по выбранным параметрам. Менеджер поможет подобрать варианты.';
     for (const offer of matching.slice(offset, offset + livePageSize)) list.append(liveTourCard(offer));
+    restoreTour(list);
   }
   if (live) {
     window.addEventListener('popstate', () => {
@@ -1048,6 +1080,9 @@
     one(cards.find(({ h }) => h.id === chosen).el, '[data-inquire]').click();
   }
   window.addEventListener('pageshow', (e) => {
-    if (e.persisted) render(true);
+    if (e.persisted) {
+      if (hot) tourToRestore = detailReturnId();
+      render(true);
+    }
   });
 })();
