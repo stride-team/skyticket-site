@@ -158,6 +158,8 @@ const bishkekDate = new Intl.DateTimeFormat('sv-SE', {
 const monthName = new Intl.DateTimeFormat('ru', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const shortDate = new Intl.DateTimeFormat('ru', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const today = () => bishkekDate.format(new Date());
+// Kyrgyzstan observes UTC+06:00 year-round.
+const bishkekMidnight = (day) => Date.parse(day + 'T00:00:00+06:00');
 const iso = (date) => date.toISOString().slice(0, 10);
 function displayDate(day, year = false) {
   const text = shortDate.format(new Date(day)).replaceAll('.', '');

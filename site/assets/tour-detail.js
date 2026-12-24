@@ -85,7 +85,7 @@
       !/^\d{4}-\d{2}-\d{2}$/.test(offer.departureDate) || !Number.isFinite(date) ||
       iso(new Date(date)) !== offer.departureDate
     ) throw new Error('Invalid tour offer');
-    if (expiresAt <= now || offer.departureDate < today()) return null;
+    if (expiresAt <= now || offer.departureDate <= today()) return null;
 
     const text = (key) => typeof offer[key] === 'string' ? clean(offer[key]) : '';
     const transit = Number.isInteger(offer.transitNights) &&
@@ -139,7 +139,7 @@
   }
 
   function render(offer) {
-    expires = offer.expiresAt;
+    expires = Math.min(offer.expiresAt, bishkekMidnight(offer.departure));
     const price = money.format(offer.price) + ' сом';
     const duration = nights(offer.nights) + (offer.transit
       ? ' · в отеле ' + nights(offer.nights - offer.transit) + ' · в дороге ' + nights(offer.transit) : '');

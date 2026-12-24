@@ -341,6 +341,11 @@
     modal.scrollTop = 0;
   }
   const applyButton = '<button type="submit" class="btn">Готово</button>';
+  let queueDateRefresh;
+  function renderDates() {
+    render();
+    queueDateRefresh?.();
+  }
   function editDates() {
     dialog(
       'Даты вылета',
@@ -350,7 +355,7 @@
   <button type="button" class="link" data-flex>Даты гибкие</button>${applyButton}`,
       () => {
         Object.assign(plan, { from: f.value, to: t.value || f.value });
-        render();
+        renderDates();
       },
     );
     const { from: f, to: t } = form.elements;
@@ -375,7 +380,7 @@
       plan.from = '';
       plan.to = '';
       modal.close();
-      render();
+      renderDates();
     };
   }
   function editNights() {
@@ -561,7 +566,7 @@
     .filter((name) => name && !/^(?:\d|до моря)/i.test(name));
   const hotelStars = (offer) => Number(offer.hotel.match(/\s([1-5])\s*[*★]$/)?.[1] || 0);
   const validLive = (offer, now, first) =>
-    offer.departureDate >= first && Date.parse(offer.expiresAt) > now && Date.parse(offer.observedAt) <= now;
+    offer.departureDate > first && Date.parse(offer.expiresAt) > now && Date.parse(offer.observedAt) <= now;
   const liveOrders = {
     date: (a, b) => a.departureDate.localeCompare(b.departureDate),
     stars: (a, b) => hotelStars(b) - hotelStars(a),
@@ -737,13 +742,13 @@
     const available = (liveOffers || []).filter((offer) => validLive(offer, now, first));
     const isBishkekPair = cityKey(origin.value) === cityKey('Бишкек') && plan.adults === 2 && !plan.kids;
     const coverage = one(live, '[data-live-coverage]');
-    const lastDeparture = plan.to && country.value && isBishkekPair
-      ? available.reduce((last, offer) => offer.country === country.value && offer.departureDate > last
+    const lastDeparture = plan.to && isBishkekPair
+      ? available.reduce((last, offer) => (!country.value || offer.country === country.value) && offer.departureDate > last
         ? offer.departureDate : last, '')
       : '';
     coverage.hidden = !lastDeparture || lastDeparture >= plan.to;
-    coverage.textContent = coverage.hidden ? '' : 'Последний вылет по этому направлению в каталоге — ' +
-      displayDate(lastDeparture, true) + '.';
+    const coverageLabel = country.value ? 'Последний вылет по этому направлению в каталоге' : 'Последний вылет в каталоге';
+    coverage.textContent = coverage.hidden ? '' : coverageLabel + ' — ' + displayDate(lastDeparture, true) + '.';
     const matching = available.filter((offer) => {
       if (!isBishkekPair) return false;
       if ((plan.from && offer.departureDate < plan.from) ||
@@ -828,13 +833,13 @@
     const refreshInterval = 5 * 60 * 1000;
     let lastAttempt = -Infinity;
     let loading = false;
-    async function refreshLive() {
-      if (document.hidden || loading || Date.now() - lastAttempt < refreshInterval) return;
+    async function refreshLive(force = false) {
+      if (document.hidden || loading || (!force && Date.now() - lastAttempt < refreshInterval)) return;
       loading = true;
       lastAttempt = Date.now();
       try {
         const response = await fetch(tourFeedURL(), {
-          cache: 'no-store',
+          cache: 'no-cache',
           signal: AbortSignal.timeout(8000),
         });
         if (!response.ok) throw new Error('Tourvisor feed unavailable');
@@ -871,10 +876,26 @@
         renderLive(true);
       }
     }
-    refreshLive();
-    window.setInterval(refreshLive, refreshInterval);
-    document.addEventListener('visibilitychange', refreshLive);
-    window.addEventListener('pageshow', refreshLive);
+    let dateRefreshTimer;
+    queueDateRefresh = () => {
+      clearTimeout(dateRefreshTimer);
+      dateRefreshTimer = setTimeout(() => refreshLive(true), 350);
+    };
+    function watchBishkekDate() {
+      setTimeout(() => {
+        if (liveOffers !== undefined) {
+          updateLiveOptions();
+          render(true);
+        }
+        watchBishkekDate();
+      }, bishkekMidnight(shift(today(), 1)) - Date.now());
+    }
+    watchBishkekDate();
+    const refreshIfDue = () => refreshLive();
+    refreshIfDue();
+    window.setInterval(refreshIfDue, refreshInterval);
+    document.addEventListener('visibilitychange', refreshIfDue);
+    window.addEventListener('pageshow', refreshIfDue);
   }
   function render(keep = false) {
     if (!keep) size = 5;
@@ -970,7 +991,7 @@
           plan = readPlan(new URLSearchParams());
           updateResorts();
         }
-        render();
+        renderDates();
       }),
   );
   get('.pl-next').onclick = () => {
@@ -986,7 +1007,7 @@
       (b.onclick = () => {
         plan.from = today();
         plan.to = shift(today(), +b.dataset.days - 1);
-        render();
+        renderDates();
       }),
   );
   country.onchange = () => {
