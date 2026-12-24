@@ -39,7 +39,7 @@
       kids: count('kids', 0),
       origin: /^[\p{L}][\p{L}\p{M} .’'–-]{0,49}$/u.test(origin) ? origin : cities[0],
       country: /^[\p{L}][\p{L}\p{M} .’'–-]{0,49}$/u.test(country) ? country : '',
-      flight: options.hot || get('mode') !== 'hotel',
+      flight: !options.accommodation && (options.hot || get('mode') !== 'hotel'),
     };
   }
 
@@ -86,16 +86,17 @@
 
   function mount(root, options, dialog) {
     const id = 'enq' + ++sequence;
-    const hot = Boolean(options.hot);
+    const accommodation = Boolean(options.accommodation);
+    const hot = !accommodation && Boolean(options.hot);
     const names = (options.names || []).map((name) => clean(String(name))).filter(Boolean);
     const planning = typeof options.onApply === 'function';
     const title = planning
       ? 'Даты и гости'
       : hot
         ? 'Горящий тур'
-        : names.length > 1
-          ? 'Сравнить стоимость'
-          : 'Ваша поездка';
+        : accommodation
+          ? names.length > 1 ? 'Сравнить стоимость проживания' : 'Условия проживания'
+          : names.length > 1 ? 'Сравнить стоимость' : 'Ваша поездка';
     const phone = root.dataset.phone || document.querySelector('a.chat')?.pathname.slice(1) || '996705685252';
     const find = (selector) => root.querySelector(selector);
     const prefs = initial(options);
@@ -111,8 +112,8 @@
       </div>
       <form class="enq-form" aria-labelledby="${headingId}">
         <ul class="enq-names" hidden></ul>
-        <div class="enq-toggle" role="group" aria-label="Тип поездки" ${hot ? 'hidden' : ''}>
-          <label><input type="radio" name="mode" value="tour"><span>С перелётом</span></label>
+        <div class="enq-toggle" role="group" aria-label="Тип поездки" ${hot || accommodation ? 'hidden' : ''}>
+          <label><input type="radio" name="mode" value="tour"${accommodation ? ' disabled' : ''}><span>С перелётом</span></label>
           <label><input type="radio" name="mode" value="hotel"><span>Только отель</span></label>
         </div>
         ${
@@ -328,7 +329,7 @@
   document.querySelectorAll('[data-enquiry]').forEach((root) => {
     const { hotelName, location } = root.dataset;
     const names = hotelName ? [[hotelName, location].filter(Boolean).join(' · ')] : [];
-    mount(root, { names });
+    mount(root, { names, accommodation: Boolean(hotelName) });
   });
   window.askSky = (options = {}) => {
     const dialog = document.createElement('dialog');

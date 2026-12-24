@@ -112,7 +112,6 @@
     const ref = new URLSearchParams(location.search);
     const activeHotel = skyTicketHotels.find((h) => h.url === location.pathname);
     if (activeHotel && ['tour', 'hot'].includes(ref.get('plan'))) {
-      const backTo = catalogPath;
       const p = new URLSearchParams();
       for (const [k, v] of ref)
         if (
@@ -139,8 +138,8 @@
           p.append(k, v);
       const box = document.createElement('div');
       box.className = 'pl-detail-quote';
-      box.innerHTML = `<div><a class="link">${icon('left')} Назад к подборке</a><span></span></div><a class="btn whatsapp">${icon('whatsapp')}Запросить подбор с этим отелем</a>`;
-      one(box, '.link').href = link(backTo, p);
+      box.innerHTML = `<div><a class="link">${icon('left')} Назад к турам</a><span></span></div><a class="btn">${icon('search')}Поиск туров с этим отелем</a>`;
+      one(box, '.link').href = link(catalogPath, p);
       const [a, b] = [p.get('from'), p.get('to')];
       const dates = valid(a) && valid(b) && b >= a && a >= today() ? period(a, b) : 'Даты гибкие';
       const m = between(p.get('min'), 1, 365, 1);
@@ -151,15 +150,8 @@
         party({ adults: between(p.get('adults'), 1, 99, 2), kids: between(p.get('kids'), 0, 99, 0) }),
       ].join(' · ');
       p.set('hotel', activeHotel.id);
-      one(box, '.btn').href = link(backTo, p) + '#quote';
+      one(box, '.btn').href = link(catalogPath, p);
       document.querySelector('.stay-note').after(box);
-      const floating = document.querySelector('.stay-mobile-ask');
-      if (floating) {
-        floating.href = one(box, '.btn').href;
-        floating.innerHTML = icon('whatsapp') + 'Запросить подбор с этим отелем';
-      }
-      const heading = document.querySelector('#enquiry h2');
-      if (heading) heading.textContent = 'Рассчитать другую поездку';
     }
     return;
   }
@@ -1030,12 +1022,8 @@
     render();
     showResults();
   };
-  const directQuote = location.hash === '#quote';
   render(true);
-  if (directQuote && chosen) {
-    history.replaceState(null, '', location.pathname + location.search);
-    window.quoteTour();
-  }
+  if (location.hash === '#quote') history.replaceState(null, '', pageURL(livePage));
   window.addEventListener('pageshow', (e) => {
     if (e.persisted) {
       tourToRestore = detailReturnId();

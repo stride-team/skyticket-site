@@ -91,7 +91,7 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
       }
     });
   };
-  document.querySelectorAll('[data-hot],[data-ask-stay]').forEach((button) => {
+  document.querySelectorAll('[data-ask-stay]').forEach((button) => {
     button.addEventListener('click', () => {
       const inputs = tripData();
       const country = catalog?.querySelector('[name="country"]').value || inputs.dest || '';
@@ -108,9 +108,15 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
         ...inputs,
         country: country === 'Пока выбираю' ? '' : country,
         extra: wishes.join(', '),
-        hot: button.hasAttribute('data-hot'),
+        accommodation: true,
       });
     });
+  });
+  const tourSearch = catalog?.querySelector('[data-tour-catalog]');
+  tourSearch?.addEventListener('click', () => {
+    const selected = catalog.querySelector('[name=country]').value;
+    const inputs = tripData();
+    if (window.plannerLink) tourSearch.href = window.plannerLink({ ...inputs, dest: selected || inputs.dest });
   });
   function bindSwipe(node, change) {
     let start;

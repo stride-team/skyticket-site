@@ -1,9 +1,11 @@
 (() => {
   'use strict';
 
+  if (!document.querySelector('.stay-list, .stay-page')) return;
+
   const hotels = new Map(skyTicketHotels.map((hotel) => [hotel.id, hotel]));
   const limit = 3;
-  const keys = { saved: 'skyticket.saved.v1', compare: 'skyticket.compare.v1' };
+  const keys = { saved: 'skyticket.guide.saved.v1', compare: 'skyticket.guide.compare.v1' };
   const lists = { saved: [], compare: [] };
   const toggles = '[data-save], [data-compare]';
   const launchers = '[data-show-saved], [data-show-compare]';
@@ -188,7 +190,7 @@
   function render() {
     const saved = view === 'saved';
     const items = lists[view].map((id) => hotels.get(id));
-    title.textContent = saved ? 'Избранное' : 'Сравнение отелей';
+    title.textContent = saved ? 'Избранные отели' : 'Сравнение отелей';
     dialog.classList.toggle('sv-wide', !saved && items.length > 1);
     body.tabIndex = items.length ? 0 : -1;
     body.setAttribute('role', 'region');
@@ -201,11 +203,11 @@
     const count = lists.compare.length;
     const catalogue = hotelLink({ url: '/oteli/' }, 'Выбрать отели', 'btn');
     const savedSwitch = lists.saved.length
-      ? `<button type="button" class="sv-switch" data-sv="saved">${icon('heart')}Избранное (${lists.saved.length})</button>`
+      ? `<button type="button" class="sv-switch" data-sv="saved">${icon('heart')}Избранные отели (${lists.saved.length})</button>`
       : '';
     if (saved) {
       const compareSwitch = count
-        ? `<button type="button" class="${items.length ? 'btn' : 'sv-switch'}" data-sv="compare">${icon('compare')}Сравнение (${count})</button>`
+        ? `<button type="button" class="${items.length ? 'btn' : 'sv-switch'}" data-sv="compare">${icon('compare')}Сравнение отелей (${count})</button>`
         : '';
       actions.innerHTML = compareSwitch + (count && items.length ? '' : catalogue);
     } else if (count < 2) {
@@ -214,7 +216,7 @@
     } else {
       actions.innerHTML =
         savedSwitch +
-        `<button class="btn whatsapp" type="button" data-sv="price">${icon('whatsapp')}Узнать цены</button>`;
+        `<button class="btn whatsapp" type="button" data-sv="price">${icon('whatsapp')}Запросить стоимость проживания</button>`;
     }
   }
 
@@ -283,8 +285,7 @@
     else if (sv === 'price') {
       const names = lists.compare.map((key) => hotels.get(key)).map((h) => h.name + ' · ' + h.country);
       dialog.close();
-      if (window.quoteTour) window.quoteTour(names);
-      else window.askSky({ ...window.currentTrip?.(), names });
+      window.askSky({ ...window.currentTrip?.(), names, accommodation: true });
     }
   });
   dialog.addEventListener('click', (event) => {
