@@ -200,9 +200,11 @@
     let from = params.get('from'),
       to = params.get('to');
     const days = hot && [3, 7, 14].includes(+params.get('days')) ? +params.get('days') : 0;
-    if (!valid(from) || from < first || days) {
+    if (!valid(from) || days || (!hot && from < first)) {
       from = days ? first : '';
       to = days ? shift(first, days - 1) : '';
+    } else if (hot && from < first && valid(to) && to >= first) {
+      from = first;
     }
     if (!valid(to) || to < from || !from) to = from;
     const min = between(params.get('min'), 1, 365, hot ? 1 : 6);
@@ -217,22 +219,31 @@
     };
   }
   let plan = readPlan(current);
-  function updateResorts() {
+  let liveResorts = new Map();
+  function updateResorts(selected = resort.value) {
     if (hot) {
-      resort.disabled = !country.value;
-      resort.options[0].textContent = country.value ? 'Все курорты' : 'Сначала выберите страну';
-      if (!country.value) resort.value = '';
+      const selectedCountry = country.value;
+      const names = [...(liveResorts.get(selectedCountry) || [])].sort((a, b) => a.localeCompare(b, 'ru'));
+      resort.disabled = !selectedCountry;
+      resort.options[0].textContent = selectedCountry ? 'Все курорты' : 'Сначала выберите страну';
+      resort.replaceChildren(resort.options[0]);
+      if (selectedCountry && names.length) {
+        const group = document.createElement('optgroup');
+        group.label = selectedCountry;
+        group.append(...names.map((name) => new Option(name, name)));
+        resort.append(group);
+      }
+      if (selectedCountry && selected && !names.includes(selected)) {
+        resort.add(new Option(selected + ' — нет актуальных туров', selected));
+      }
+      setSelect(resort, selected);
+      return;
     }
     for (const group of all(resort, 'optgroup')) {
       group.hidden = !!country.value && group.label !== country.value;
       group.disabled = group.hidden;
     }
-    if (resort.value && resort.selectedOptions[0].parentElement.disabled) {
-      const value = resort.value;
-      const options = [...resort.options];
-      const matching = options.findIndex((option) => option.value === value && !option.parentElement.disabled);
-      resort.selectedIndex = matching < 0 ? 0 : matching;
-    }
+    if (resort.value && resort.selectedOptions[0].parentElement.disabled) resort.value = '';
   }
   function hydrate() {
     const city = current.get('origin') || '';
@@ -243,7 +254,11 @@
     updateResorts();
     q.value = clean(current.get('q') || '').slice(0, 75);
     setSelect(meal, current.get('meal'));
-    setSelect(flight, current.get('flight'));
+    const flightFilter = current.get('flight');
+    if (hot && ['Только прямой', 'С пересадкой', 'Регулярный'].includes(flightFilter)) {
+      flight.add(new Option(flightFilter + ' — нет данных', flightFilter));
+    }
+    setSelect(flight, flightFilter);
     setSelect(order, current.get('order'));
     budget.value = between(current.get('budget'), 1, 999999999, '');
     for (const box of all(side, '[type=checkbox]'))
@@ -551,16 +566,18 @@
     const first = today();
     const query = cityKey(q.value);
     const stars = ticked('stars');
-    const matching = (liveOffers || []).filter((offer) => {
+    const available = (liveOffers || []).filter((offer) => validLive(offer, now, first));
+    const matching = available.filter((offer) => {
       if (cityKey(origin.value) !== cityKey('Бишкек') || plan.adults !== 2 || plan.kids) return false;
-      if (!validLive(offer, now, first) || (plan.from && offer.departureDate < plan.from) ||
+      if ((plan.from && offer.departureDate < plan.from) ||
           (plan.to && offer.departureDate > plan.to) || offer.nights < plan.min || offer.nights > plan.max) return false;
       if (country.value && offer.country !== country.value) return false;
-      if (resort.value && !resortNames(offer).includes(resort.value)) return false;
+      const requestedResort = resort.value || pendingResort;
+      if (requestedResort && !resortNames(offer).includes(requestedResort)) return false;
       if (query && !cityKey(offer.hotel).includes(query)) return false;
       if (budget.value && offer.price > +budget.value) return false;
       if (meal.value && mealName(offer) !== meal.value) return false;
-      if (flight.value === 'Чартерный' && offer.flight !== 'charter') return false;
+      if (flight.value && (flight.value !== 'Чартерный' || offer.flight !== 'charter')) return false;
       if (stars.length && !stars.includes(String(hotelStars(offer)))) return false;
       if (chosen) {
         const hotel = skyTicketHotels.find((h) => h.id === chosen);
@@ -569,8 +586,11 @@
       }
       return true;
     }).sort((a, b) => (liveOrders[order.value]?.(a, b) || 0) || a.price - b.price || liveOrders.date(a, b));
-    get('[data-total]').textContent = liveOffers === undefined ? 'Туры с ценами' :
-      matching.length + ' ' + { one: 'тур', few: 'тура', many: 'туров' }[plural.select(matching.length)];
+    const total = get('[data-total]');
+    const countLabel = (count) => count + ' ' + { one: 'тур', few: 'тура', many: 'туров' }[plural.select(count)];
+    const filtered = matching.length !== available.length;
+    total.textContent = liveOffers === undefined || (liveFetchFailed && !available.length) ? 'Туры с ценами' :
+      filtered ? 'Найдено ' + countLabel(matching.length) + ' из ' + available.length : countLabel(available.length);
     list.replaceChildren();
     list.hidden = !matching.length;
     more.hidden = matching.length <= liveSize;
@@ -578,6 +598,8 @@
     status.textContent = liveOffers === undefined ? 'Загружаем предложения…' :
       plan.adults !== 2 || plan.kids || cityKey(origin.value) !== cityKey('Бишкек') ?
         'В каталоге есть цены для двух взрослых с вылетом из Бишкека. Для других вариантов напишите менеджеру.' :
+      flight.value && flight.value !== 'Чартерный' ?
+        'В каталоге нет данных для выбранного типа перелёта. Уберите фильтр или уточните рейс у менеджера.' :
       liveFetchFailed ? 'Цены сейчас недоступны. Напишите менеджеру, чтобы проверить варианты.' :
       'В каталоге нет цен по выбранным параметрам. Менеджер поможет подобрать варианты.';
     for (const offer of matching.slice(0, liveSize)) {
@@ -610,36 +632,22 @@
       const first = today();
       const fresh = liveOffers.filter((offer) => validLive(offer, now, first));
       const choices = (values) => [...new Set(values)].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ru'));
-      const refreshSelect = (select, values) => {
-        const selected = select.value;
+      const refreshSelect = (select, values, selected) => {
         select.replaceChildren(select.options[0], ...choices(values).map((name) => new Option(name, name)));
         if (selected && ![...select.options].some((option) => option.value === selected)) {
           select.add(new Option(selected + ' — нет актуальных туров', selected));
         }
         select.value = selected;
       };
-      refreshSelect(country, fresh.map((offer) => offer.country));
-      refreshSelect(meal, fresh.map(mealName));
-      const selected = resort.value;
-      const areaCountry = country.value || pendingCountry;
-      const byCountry = new Map();
+      refreshSelect(country, fresh.map((offer) => offer.country), country.value || pendingCountry || '');
+      refreshSelect(meal, fresh.map(mealName), meal.value || pendingMeal || '');
+      const selected = resort.value || pendingResort;
+      liveResorts = new Map();
       for (const offer of fresh) {
-        if (!byCountry.has(offer.country)) byCountry.set(offer.country, new Set());
-        for (const name of resortNames(offer)) byCountry.get(offer.country).add(name);
+        if (!liveResorts.has(offer.country)) liveResorts.set(offer.country, new Set());
+        for (const name of resortNames(offer)) liveResorts.get(offer.country).add(name);
       }
-      resort.replaceChildren(resort.options[0]);
-      for (const name of choices([...byCountry.keys(), selected ? areaCountry : ''])) {
-        const values = choices(byCountry.get(name) || []);
-        if (!values.length && name !== areaCountry) continue;
-        const group = document.createElement('optgroup');
-        group.label = name;
-        for (const value of values) group.append(new Option(value, value));
-        if (name === areaCountry && selected && !values.includes(selected)) {
-          group.append(new Option(selected + ' — нет актуальных туров', selected));
-        }
-        if (group.children.length) resort.append(group);
-      }
-      setSelect(resort, selected);
+      updateResorts(selected);
     }
     const refreshInterval = 5 * 60 * 1000;
     let lastAttempt = -Infinity;
@@ -677,7 +685,8 @@
         if (pendingCountry) setSelect(country, pendingCountry);
         if (pendingResort) setSelect(resort, pendingResort);
         if (pendingMeal) setSelect(meal, pendingMeal);
-        pendingCountry = pendingResort = pendingMeal = null;
+        pendingCountry = pendingMeal = null;
+        if (country.value) pendingResort = null;
         updateResorts();
         render(true);
       } else {

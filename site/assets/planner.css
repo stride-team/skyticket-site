@@ -862,3 +862,26 @@
     grid-column: 1 / -1;
   }
 }
+
+.pl[data-tour-planner='hot'] .pl-search .field > span,
+.pl[data-tour-planner='hot'] .pl-search select,
+.pl[data-tour-planner='hot'] .pl-filters select {
+  min-width: 0;
+  max-width: 100%;
+}
+.pl-live li > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 390px) {
+  .pl-live {
+    padding: 12px;
+  }
+  .pl-live li {
+    gap: 8px;
+  }
+  .pl-live li button {
+    white-space: normal;
+    min-width: 0;
+  }
+}
