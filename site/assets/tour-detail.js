@@ -124,14 +124,11 @@
   }
 
   function showImage(offer) {
-    const exact = skyTicketHotels.filter((hotel) =>
-      hotel.country === offer.country && cityKey(hotelTitle(hotel.name)) === cityKey(offer.hotel));
     const destination = offer.country === 'Турция' &&
       offer.destination.split(',').some(part => part.trim() === 'Стамбул')
       ? '/assets/istanbul.webp' : destinations.get(offer.country);
     const alternatives = [];
     if (offer.image) alternatives.push([offer.image, 'Фото отеля', offer.hotel]);
-    if (exact.length === 1) alternatives.push([exact[0].pic, 'Фото отеля', offer.hotel]);
     if (destination) alternatives.push([destination, 'Иллюстрация направления', '']);
     alternatives.push(['/assets/wing.webp', 'Иллюстрация поездки', '']);
     image.hidden = false;

@@ -107,7 +107,7 @@
     if (from && !to && from < min)
       hint.textContent = 'Вылет с ' + displayDate(from) + ' · Выберите вторую дату';
     all.textContent = from ? 'Сбросить' : 'Весь месяц';
-    action.href = '/podbor-tura/?' + query;
+    action.href = '/goryashchie-tury/?' + query;
     if (!from) {
       query.delete('from');
       query.delete('to');
