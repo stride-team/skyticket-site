@@ -581,7 +581,9 @@
     const photo = one(card, 'img');
     const media = one(card, '.stay-image');
     const matchedCard = editorialHotel && cards.find(({h}) => h.id === editorialHotel.id);
-    const photos = matchedCard ? JSON.parse(one(matchedCard.el, '.stay-image').dataset.photos) : [];
+    const localPhotos = matchedCard ? JSON.parse(one(matchedCard.el, '.stay-image').dataset.photos) : [];
+    const sourcePhoto = tourvisorPhoto(offer.image);
+    const photos = sourcePhoto ? [[sourcePhoto, hotelTitle(offer.hotel)], ...localPhotos] : localPhotos;
     const hasPhotos = !!photos?.length;
     const destinationImage = offer.country === 'Турция' && resortNames(offer).includes('Стамбул')
       ? '/assets/istanbul.webp' : destinationImages.get(offer.country);
@@ -621,17 +623,25 @@
     const badge = one(media, '.pl-destination-badge');
     const fallback = '/assets/wing.webp';
     const setImageBadge = () => {
-      const isFallback = photo.getAttribute('src') === fallback;
-      badge.hidden = hasPhotos && !isFallback;
+      const src = photo.getAttribute('src');
+      const isFallback = src === fallback;
+      const isDestination = src === destinationImage;
+      const isSource = src === sourcePhoto;
+      badge.hidden = !isFallback && !isDestination && !isSource;
       const counter = one(media, '.stay-badge:not(.pl-destination-badge)');
-      if (counter) counter.hidden = isFallback;
-      badge.textContent = isFallback ? 'Иллюстрация поездки' : 'Иллюстрация направления';
+      if (counter) counter.hidden = !badge.hidden;
+      badge.textContent = isFallback ? 'Иллюстрация поездки' : isDestination ? 'Иллюстрация направления' : 'Фото отеля';
     };
     photo.addEventListener('load', setImageBadge);
     photo.addEventListener('error', () => {
-      if (photo.getAttribute('src') === fallback) return;
-      photo.src = fallback;
-      photo.alt = '';
+      const src = photo.getAttribute('src');
+      if (src === fallback) return;
+      if (src === sourcePhoto && localPhotos.length) {
+        [photo.src, photo.alt] = localPhotos[0];
+      } else {
+        photo.src = src !== destinationImage && destinationImage ? destinationImage : fallback;
+        photo.alt = '';
+      }
       setImageBadge();
     });
     photo.src = hasPhotos ? photos[0][0] : destinationImage || fallback;

@@ -89,6 +89,7 @@
       hotel: hotelTitle(hotel), country: text('country'), destination: text('destination'), program: text('program'),
       stars, nights: offer.nights, transit, departure: offer.departureDate, charter: offer.flight === 'charter',
       room: text('room'), meal: text('meal'), operator: text('operator'), price: offer.price, observed, expiresAt,
+      image: tourvisorPhoto(offer.image), hotelRating: text('hotelRating'), hotelDescription: text('hotelDescription'),
     };
   }
 
@@ -107,6 +108,7 @@
       offer.destination.split(',').some(part => part.trim() === 'Стамбул')
       ? '/assets/istanbul.webp' : destinations.get(offer.country);
     const alternatives = [];
+    if (offer.image) alternatives.push([offer.image, 'Фото отеля', offer.hotel]);
     if (exact.length === 1) alternatives.push([exact[0].pic, 'Фото отеля', offer.hotel]);
     if (destination) alternatives.push([destination, 'Иллюстрация направления', '']);
     alternatives.push(['/assets/wing.webp', 'Иллюстрация поездки', '']);
@@ -141,6 +143,8 @@
     starBadge.hidden = !offer.stars;
     starBadge.setAttribute('aria-label', 'Категория отеля — ' + offer.stars);
     starBadge.textContent = '★'.repeat(offer.stars);
+    find('[data-tour-about]').hidden = !offer.hotelDescription;
+    find('[data-tour-description]').textContent = offer.hotelDescription;
     const details = [
       ['Куда', place],
       ['Город вылета', 'Бишкек'],
@@ -154,7 +158,7 @@
       ['Перелёт', offer.charter ? 'Чартер' : ''],
     ];
     facts.replaceChildren();
-    for (const [key, value] of details) {
+    for (const [key, value] of [...details, ['Рейтинг отеля', offer.hotelRating]]) {
       if (!value) continue;
       const row = document.createElement('div');
       for (const [tag, text] of [['dt', key], ['dd', value]]) {

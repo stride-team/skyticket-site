@@ -168,6 +168,12 @@ function displayRange({ start, end }, year = false) {
   return displayDate(start, year) + (end ? ' – ' + displayDate(end, year) : '');
 }
 
+function tourvisorPhoto(value) {
+  return typeof value === 'string' && value === value.trim() &&
+    /^https:\/\/ohayo\.stride\.kg\/data\/tourvisor-images\/[a-f0-9]{64}\.jpg$/.test(value)
+    ? value : '';
+}
+
 const cityKey = (text) =>
   text
     .normalize('NFKC')
