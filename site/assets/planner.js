@@ -218,11 +218,21 @@
   }
   let plan = readPlan(current);
   function updateResorts() {
+    if (hot) {
+      resort.disabled = !country.value;
+      resort.options[0].textContent = country.value ? 'Все курорты' : 'Сначала выберите страну';
+      if (!country.value) resort.value = '';
+    }
     for (const group of all(resort, 'optgroup')) {
       group.hidden = !!country.value && group.label !== country.value;
       group.disabled = group.hidden;
     }
-    if (resort.value && resort.selectedOptions[0].parentElement.disabled) resort.value = '';
+    if (resort.value && resort.selectedOptions[0].parentElement.disabled) {
+      const value = resort.value;
+      const options = [...resort.options];
+      const matching = options.findIndex((option) => option.value === value && !option.parentElement.disabled);
+      resort.selectedIndex = matching < 0 ? 0 : matching;
+    }
   }
   function hydrate() {
     const city = current.get('origin') || '';
@@ -513,7 +523,7 @@
   const mealName = (offer) => mealNames[offer.meal?.match(/^[A-Z]+(?=\s*-|$)/)?.[0]] || offer.meal || '';
   const resortNames = (offer) => (offer.destination || '').split(',').map((name) => name.trim())
     .filter((name) => name && !/^(?:\d|до моря)/i.test(name));
-  const hotelStars = (offer) => Number(offer.hotel.match(/\s([1-5])\s*\*$/)?.[1] || 0);
+  const hotelStars = (offer) => Number(offer.hotel.match(/\s([1-5])\s*[*★]$/)?.[1] || 0);
   const validLive = (offer, now, first) =>
     offer.departureDate >= first && Date.parse(offer.expiresAt) > now && Date.parse(offer.observedAt) <= now;
   const liveOrders = {
@@ -555,7 +565,7 @@
       if (chosen) {
         const hotel = skyTicketHotels.find((h) => h.id === chosen);
         if (!hotel || hotel.country !== offer.country ||
-            cityKey(hotel.name) !== cityKey(offer.hotel.replace(/\s+\d\s*\*$/, ''))) return false;
+            cityKey(hotel.name) !== cityKey(offer.hotel.replace(/\s+\d\s*[*★]$/, ''))) return false;
       }
       return true;
     }).sort((a, b) => (liveOrders[order.value]?.(a, b) || 0) || a.price - b.price || liveOrders.date(a, b));
@@ -595,6 +605,42 @@
       liveSize += 20;
       renderLive(true);
     };
+    function updateLiveOptions() {
+      const now = Date.now();
+      const first = today();
+      const fresh = liveOffers.filter((offer) => validLive(offer, now, first));
+      const choices = (values) => [...new Set(values)].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ru'));
+      const refreshSelect = (select, values) => {
+        const selected = select.value;
+        select.replaceChildren(select.options[0], ...choices(values).map((name) => new Option(name, name)));
+        if (selected && ![...select.options].some((option) => option.value === selected)) {
+          select.add(new Option(selected + ' — нет актуальных туров', selected));
+        }
+        select.value = selected;
+      };
+      refreshSelect(country, fresh.map((offer) => offer.country));
+      refreshSelect(meal, fresh.map(mealName));
+      const selected = resort.value;
+      const areaCountry = country.value || pendingCountry;
+      const byCountry = new Map();
+      for (const offer of fresh) {
+        if (!byCountry.has(offer.country)) byCountry.set(offer.country, new Set());
+        for (const name of resortNames(offer)) byCountry.get(offer.country).add(name);
+      }
+      resort.replaceChildren(resort.options[0]);
+      for (const name of choices([...byCountry.keys(), selected ? areaCountry : ''])) {
+        const values = choices(byCountry.get(name) || []);
+        if (!values.length && name !== areaCountry) continue;
+        const group = document.createElement('optgroup');
+        group.label = name;
+        for (const value of values) group.append(new Option(value, value));
+        if (name === areaCountry && selected && !values.includes(selected)) {
+          group.append(new Option(selected + ' — нет актуальных туров', selected));
+        }
+        if (group.children.length) resort.append(group);
+      }
+      setSelect(resort, selected);
+    }
     const refreshInterval = 5 * 60 * 1000;
     let lastAttempt = -Infinity;
     let loading = false;
@@ -619,38 +665,6 @@
           valid(offer.departureDate) &&
           Number.isFinite(Date.parse(offer.observedAt)) && Number.isFinite(Date.parse(offer.expiresAt))
         );
-        const now = Date.now();
-        const first = today();
-        const fresh = liveOffers.filter((offer) => validLive(offer, now, first));
-        const addOptions = (select, values) => {
-          const existing = new Set([...select.options].map((option) => option.value));
-          for (const name of [...new Set(values)].sort((a, b) => a.localeCompare(b, 'ru'))) {
-            if (name && !existing.has(name)) select.add(new Option(name, name));
-          }
-        };
-        addOptions(country, fresh.map((offer) => offer.country));
-        addOptions(meal, fresh.map(mealName));
-        const regions = new Map([...resort.querySelectorAll('optgroup')].map((group) => [group.label, group]));
-        for (const offer of fresh) {
-          if (!regions.has(offer.country)) {
-            const group = document.createElement('optgroup');
-            group.label = offer.country;
-            resort.append(group);
-            regions.set(offer.country, group);
-          }
-        }
-        const byCountry = new Map();
-        for (const offer of fresh) {
-          if (!byCountry.has(offer.country)) byCountry.set(offer.country, new Set());
-          for (const name of resortNames(offer)) byCountry.get(offer.country).add(name);
-        }
-        for (const [name, values] of byCountry) {
-          const group = regions.get(name);
-          const existing = new Set([...group.children].map((option) => option.value));
-          for (const value of [...values].sort((a, b) => a.localeCompare(b, 'ru'))) {
-            if (!existing.has(value)) group.append(new Option(value, value));
-          }
-        }
         liveFetchFailed = false;
       } catch {
         liveFetchFailed = true;
@@ -658,6 +672,7 @@
       } finally {
         loading = false;
       }
+      updateLiveOptions();
       if (pendingCountry || pendingResort || pendingMeal) {
         if (pendingCountry) setSelect(country, pendingCountry);
         if (pendingResort) setSelect(resort, pendingResort);
