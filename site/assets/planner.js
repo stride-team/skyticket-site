@@ -181,7 +181,7 @@
     h: skyTicketHotels.find((h) => h.id === el.dataset.option),
   }));
   const ticked = (k) => all(side, '[name="' + k + '"]:checked').map((b) => b.value);
-  const current = new URLSearchParams(location.search);
+  let current = new URLSearchParams(location.search);
   const modal = get('dialog'),
     form = one(modal, 'form');
   modal.setAttribute('aria-labelledby', 'pl-title');
@@ -251,11 +251,12 @@
 
     setSelect(country, current.get('country'));
     setSelect(resort, current.get('resort'));
-    updateResorts();
+    updateResorts(hot ? current.get('resort') || '' : undefined);
     q.value = clean(current.get('q') || '').slice(0, 75);
     setSelect(meal, current.get('meal'));
     const flightFilter = current.get('flight');
-    if (hot && ['Только прямой', 'С пересадкой', 'Чартерный', 'Регулярный'].includes(flightFilter)) {
+    if (hot && ['Только прямой', 'С пересадкой', 'Чартерный', 'Регулярный'].includes(flightFilter) &&
+        ![...flight.options].some((option) => option.value === flightFilter)) {
       flight.add(new Option(flightFilter + ' — нет данных', flightFilter));
     }
     setSelect(flight, flightFilter);
@@ -269,6 +270,18 @@
   let pendingCountry = hot && !country.value ? current.get('country') : null;
   let pendingResort = hot && !resort.value ? current.get('resort') : null;
   let pendingMeal = hot && !meal.value ? current.get('meal') : null;
+  const livePageSize = 20;
+  const readPage = (query) => {
+    const values = query.getAll('page');
+    return values.length === 1 && /^[1-9]\d*$/.test(values[0])
+      ? Math.min(Number(values[0]), Number.MAX_SAFE_INTEGER) : 1;
+  };
+  let livePage = hot ? readPage(current) : 1;
+  function pageURL(page) {
+    const query = params();
+    if (page > 1) query.set('page', page);
+    return link(location.pathname, query);
+  }
   function params() {
     const p = new URLSearchParams();
     const data = {
@@ -475,6 +488,7 @@
   }
   function sendLink(id, offer) {
     const p = params();
+    if (hot && !id && !offer && livePage > 1) p.set('page', livePage);
     if (id) p.set('hotel', id);
     if (!p.get('country') && id) p.set('country', skyTicketHotels.find((h) => h.id === id).country);
     const address = location.origin + (offer ? tourURL(offer) : link(location.pathname, p));
@@ -560,9 +574,8 @@
       ? total + ' · в отеле ' + nights(offer.nights - offer.transitNights, offer.nights - offer.transitNights)
       : total;
   }
-  let liveOffers,
-    liveFetchFailed = false,
-    liveSize = 20;
+  let liveOffers;
+  let liveFetchFailed = false;
   const hotelTitle = (name) => name.replace(/\s+[1-5]\s*[*★]$/, '');
   const hotelKey = (name) => cityKey(hotelTitle(name));
   const exactHotels = new Map();
@@ -660,19 +673,79 @@
     item.append(card);
     return item;
   }
+  function pageControls(count) {
+    const nav = one(live, '[data-live-pages]');
+    nav.hidden = count <= 1;
+    nav.replaceChildren();
+    if (nav.hidden) return;
+
+    const go = (page, label, text, edge = false) => {
+      const control = document.createElement(page === livePage || page < 1 || page > count ? 'span' : 'a');
+      control.textContent = text;
+      control.className = edge ? 'pl-page-edge' : 'pl-page-number';
+      if (page === livePage) {
+        control.setAttribute('aria-current', 'page');
+        control.setAttribute('aria-label', label);
+      } else if (control.tagName === 'A') {
+        control.href = pageURL(page);
+        control.setAttribute('aria-label', label);
+        control.onclick = (event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+          event.preventDefault();
+          livePage = page;
+          history.pushState(null, '', control.href);
+          renderLive(true);
+          get('[data-total]').focus({ preventScroll: true });
+          results.scrollIntoView({ block: 'start' });
+        };
+      } else {
+        control.setAttribute('aria-hidden', 'true');
+        control.classList.add('is-unavailable');
+      }
+      nav.append(control);
+    };
+    go(livePage - 1, 'Предыдущая страница', '‹', true);
+    const steps = count <= 5 ? Array.from({ length: count }, (_, n) => n + 1) :
+      [...new Set([1, livePage - 1, livePage, livePage + 1, count])]
+        .filter((page) => page >= 1 && page <= count);
+    let previous = 0;
+    for (const page of steps) {
+      if (page - previous === 2) go(previous + 1, 'Страница ' + (previous + 1), previous + 1);
+      if (page - previous > 2) {
+        const gap = document.createElement('span');
+        gap.textContent = '…';
+        gap.className = 'pl-page-gap';
+        gap.setAttribute('aria-hidden', 'true');
+        nav.append(gap);
+      }
+      go(page, 'Страница ' + page, page);
+      previous = page;
+    }
+    go(livePage + 1, 'Следующая страница', '›', true);
+  }
+
   function renderLive(keep) {
     if (!live) return;
-    if (!keep) liveSize = 20;
+    if (!keep) livePage = 1;
     const list = one(live, '[data-live-list]');
     const status = one(live, '[data-live-status]');
-    const more = one(live, '[data-live-more]');
+    const range = one(live, '[data-live-range]');
     const now = Date.now();
     const first = today();
     const query = cityKey(q.value);
     const stars = ticked('stars');
     const available = (liveOffers || []).filter((offer) => validLive(offer, now, first));
+    const isBishkekPair = cityKey(origin.value) === cityKey('Бишкек') && plan.adults === 2 && !plan.kids;
+    const coverage = one(live, '[data-live-coverage]');
+    const lastDeparture = plan.to && country.value && isBishkekPair
+      ? available.reduce((last, offer) => offer.country === country.value && offer.departureDate > last
+        ? offer.departureDate : last, '')
+      : '';
+    coverage.hidden = !lastDeparture || lastDeparture >= plan.to;
+    coverage.textContent = coverage.hidden ? '' : 'Последний вылет по этому направлению в каталоге — ' +
+      displayDate(lastDeparture, true) + '.';
     const matching = available.filter((offer) => {
-      if (cityKey(origin.value) !== cityKey('Бишкек') || plan.adults !== 2 || plan.kids) return false;
+      if (!isBishkekPair) return false;
       if ((plan.from && offer.departureDate < plan.from) ||
           (plan.to && offer.departureDate > plan.to) || offer.nights < plan.min || offer.nights > plan.max) return false;
       if (country.value && offer.country !== country.value) return false;
@@ -689,7 +762,7 @@
             cityKey(hotel.name) !== cityKey(offer.hotel.replace(/\s+\d\s*[*★]$/, ''))) return false;
       }
       return true;
-    }).sort((a, b) => (liveOrders[order.value]?.(a, b) || 0) || a.price - b.price || liveOrders.date(a, b));
+    }).sort((a, b) => (liveOrders[order.value]?.(a, b) || 0) || a.price - b.price || liveOrders.date(a, b) || a.id.localeCompare(b.id));
     const total = get('[data-total]');
     const countLabel = (count) => count + ' ' + { one: 'тур', few: 'тура', many: 'туров' }[plural.select(count)];
     const filtered = matching.length !== available.length;
@@ -697,22 +770,38 @@
       filtered ? 'Найдено ' + countLabel(matching.length) + ' из ' + available.length : countLabel(available.length);
     list.replaceChildren();
     list.hidden = !matching.length;
-    more.hidden = matching.length <= liveSize;
+    const pages = Math.max(1, Math.ceil(matching.length / livePageSize));
+    if (liveOffers !== undefined && !(liveFetchFailed && !available.length)) livePage = Math.min(livePage, pages);
+    const url = pageURL(livePage);
+    if (url !== location.pathname + location.search) history.replaceState(null, '', url);
+    const offset = (livePage - 1) * livePageSize;
+    range.hidden = !matching.length;
+    range.textContent = matching.length
+      ? 'Показано ' + (offset + 1) + '–' + Math.min(offset + livePageSize, matching.length) +
+        ' из ' + matching.length : '';
+    pageControls(pages);
     status.hidden = !!matching.length;
     status.textContent = liveOffers === undefined ? 'Загружаем предложения…' :
-      plan.adults !== 2 || plan.kids || cityKey(origin.value) !== cityKey('Бишкек') ?
+      !isBishkekPair ?
         'В каталоге есть цены для двух взрослых с вылетом из Бишкека. Для других вариантов напишите менеджеру.' :
       ['Только прямой', 'С пересадкой'].includes(flight.value) ?
         'В каталоге нет данных для выбранного типа перелёта. Уберите фильтр или уточните рейс у менеджера.' :
       liveFetchFailed ? 'Цены сейчас недоступны. Напишите менеджеру, чтобы проверить варианты.' :
       'В каталоге нет цен по выбранным параметрам. Менеджер поможет подобрать варианты.';
-    for (const offer of matching.slice(0, liveSize)) list.append(liveTourCard(offer));
+    for (const offer of matching.slice(offset, offset + livePageSize)) list.append(liveTourCard(offer));
   }
   if (live) {
-    one(live, '[data-live-more]').onclick = () => {
-      liveSize += 20;
-      renderLive(true);
-    };
+    window.addEventListener('popstate', () => {
+      current = new URLSearchParams(location.search);
+      plan = readPlan(current);
+      livePage = readPage(current);
+      hydrate();
+      pendingCountry = !country.value ? current.get('country') : null;
+      pendingResort = !resort.value ? current.get('resort') : null;
+      pendingMeal = !meal.value ? current.get('meal') : null;
+      if (liveOffers !== undefined) updateLiveOptions();
+      render(true);
+    });
     function updateLiveOptions() {
       const now = Date.now();
       const first = today();
@@ -800,7 +889,7 @@
     );
     const p = params();
     const url = link(location.pathname, p);
-    if (url !== location.pathname + location.search) history.replaceState(null, '', url);
+    if (!hot && url !== location.pathname + location.search) history.replaceState(null, '', url);
     const swap = new URLSearchParams(p);
     swap.delete('from');
     swap.delete('to');
@@ -930,7 +1019,7 @@
     showResults();
   };
   const directQuote = location.hash === '#quote';
-  render();
+  render(hot);
   if (directQuote && chosen) {
     history.replaceState(null, '', location.pathname + location.search);
     one(cards.find(({ h }) => h.id === chosen).el, '[data-inquire]').click();

@@ -833,8 +833,53 @@
   padding: 0;
   list-style: none;
 }
-.pl-live [data-live-more] {
-  margin-top: 18px;
+.pl-live .pl-date-coverage, .pl-live .pl-page-range {
+  color: var(--letter);
+}
+.pl-live .pl-page-range {
+  font-weight: 700;
+}
+.pl-pages {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: clamp(3px, 1vw, 8px);
+  margin: 1.4rem 0 .5rem;
+}
+.pl-page-edge, .pl-page-number, .pl-page-gap {
+  display: grid;
+  place-items: center;
+  min-width: clamp(28px, 8vw, 44px);
+  padding-inline: 3px;
+  height: 44px;
+  border-radius: 9px;
+  font-size: .86rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+.pl-page-edge, .pl-page-number {
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--blue);
+}
+.pl-page-edge { font-size: 1.4rem; }
+.pl-page-gap {
+  min-width: 14px;
+  color: var(--letter);
+}
+.pl-pages a:is(:hover, :focus-visible) {
+  border-color: var(--blue);
+  background: var(--soft);
+}
+.pl-pages [aria-current="page"] {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: white;
+}
+.pl-pages .is-unavailable {
+  color: var(--letter);
+  opacity: .45;
 }
 .pl-media-slot {
   display: block;
