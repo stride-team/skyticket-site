@@ -87,7 +87,7 @@
     const stars = Number(hotel.match(/\s([1-5])\s*[*★]$/)?.[1] || 0);
     return {
       hotel: hotelTitle(hotel), country: text('country'), destination: text('destination'), program: text('program'),
-      stars, nights: offer.nights, transit, departure: offer.departureDate, charter: offer.flight === 'charter',
+      stars, nights: offer.nights, transit, departure: offer.departureDate, flight: tourvisorFlightName(offer.flight),
       room: text('room'), meal: text('meal'), operator: text('operator'), price: offer.price, observed, expiresAt,
       image: tourvisorPhoto(offer.image), hotelRating: text('hotelRating'), hotelDescription: text('hotelDescription'),
     };
@@ -155,7 +155,7 @@
       ['Номер', offer.room],
       ['Питание', offer.meal],
       ['Туроператор', offer.operator],
-      ['Перелёт', offer.charter ? 'Чартер' : ''],
+      ['Перелёт', offer.flight],
     ];
     facts.replaceChildren();
     for (const [key, value] of [...details, ['Рейтинг отеля', offer.hotelRating]]) {

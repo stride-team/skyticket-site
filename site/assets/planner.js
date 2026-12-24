@@ -255,7 +255,7 @@
     q.value = clean(current.get('q') || '').slice(0, 75);
     setSelect(meal, current.get('meal'));
     const flightFilter = current.get('flight');
-    if (hot && ['Только прямой', 'С пересадкой', 'Регулярный'].includes(flightFilter)) {
+    if (hot && ['Только прямой', 'С пересадкой', 'Чартерный', 'Регулярный'].includes(flightFilter)) {
       flight.add(new Option(flightFilter + ' — нет данных', flightFilter));
     }
     setSelect(flight, flightFilter);
@@ -596,7 +596,8 @@
     stars.hidden = !category;
     one(card, '[data-location]').textContent = place;
     one(card, 'h3 [data-view]').textContent = hotelTitle(offer.hotel);
-    one(card, '[data-flight]').textContent = 'Из Бишкека' + (offer.flight === 'charter' ? ' · чартер' : '');
+    const flightName = tourvisorFlightName(offer.flight);
+    one(card, '[data-flight]').textContent = 'Из Бишкека' + (flightName ? ' · ' + flightName.toLowerCase() + ' рейс' : '');
     one(card, '[data-stay]').textContent = displayDate(offer.departureDate, true) + ' · ' + offerDuration(offer);
     const details = one(card, '[data-card-details]');
     details.textContent = [offer.room, mealName(offer)].filter(Boolean).join(' · ');
@@ -680,7 +681,7 @@
       if (query && !cityKey(offer.hotel).includes(query)) return false;
       if (budget.value && offer.price > +budget.value) return false;
       if (meal.value && mealName(offer) !== meal.value) return false;
-      if (flight.value && (flight.value !== 'Чартерный' || offer.flight !== 'charter')) return false;
+      if (flight.value && tourvisorFlightName(offer.flight) !== flight.value) return false;
       if (stars.length && !stars.includes(String(hotelStars(offer)))) return false;
       if (chosen) {
         const hotel = skyTicketHotels.find((h) => h.id === chosen);
@@ -701,7 +702,7 @@
     status.textContent = liveOffers === undefined ? 'Загружаем предложения…' :
       plan.adults !== 2 || plan.kids || cityKey(origin.value) !== cityKey('Бишкек') ?
         'В каталоге есть цены для двух взрослых с вылетом из Бишкека. Для других вариантов напишите менеджеру.' :
-      flight.value && flight.value !== 'Чартерный' ?
+      ['Только прямой', 'С пересадкой'].includes(flight.value) ?
         'В каталоге нет данных для выбранного типа перелёта. Уберите фильтр или уточните рейс у менеджера.' :
       liveFetchFailed ? 'Цены сейчас недоступны. Напишите менеджеру, чтобы проверить варианты.' :
       'В каталоге нет цен по выбранным параметрам. Менеджер поможет подобрать варианты.';
@@ -726,6 +727,7 @@
       };
       refreshSelect(country, fresh.map((offer) => offer.country), country.value || pendingCountry || '');
       refreshSelect(meal, fresh.map(mealName), meal.value || pendingMeal || '');
+      refreshSelect(flight, fresh.map((offer) => tourvisorFlightName(offer.flight)), flight.value);
       const selected = resort.value || pendingResort;
       liveResorts = new Map();
       for (const offer of fresh) {

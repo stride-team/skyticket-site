@@ -174,6 +174,10 @@ function tourvisorPhoto(value) {
     ? value : '';
 }
 
+function tourvisorFlightName(type) {
+  return type === 'charter' ? 'Чартерный' : type === 'regular' ? 'Регулярный' : '';
+}
+
 const cityKey = (text) =>
   text
     .normalize('NFKC')
