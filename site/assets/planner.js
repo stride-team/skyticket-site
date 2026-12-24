@@ -392,15 +392,25 @@
     }
     return true;
   }
-  window.quoteTour = (names = []) => {
+  window.quoteTour = (names = [], offer) => {
     if (!canSend()) return;
     if (!names.length && chosen) {
       const h = skyTicketHotels.find((item) => item.id === chosen);
       if (h) names = [h.name + ' · ' + h.country + ', ' + h.resort];
     }
+    const request = offer ? [
+      'Интересует горящий тур из Бишкека.',
+      names[0],
+      'Дата вылета — ' + displayDate(offer.departureDate, true),
+      offerDuration(offer),
+      '2 взрослых',
+      offer.room,
+      offer.meal,
+      'Цена в каталоге — ' + livePrice(offer),
+    ].filter(Boolean).join('\n') : summary(names);
     const text =
       'Здравствуйте, SkyTicket!\n' +
-      summary(names) +
+      request +
       '\nПодскажите, пожалуйста, наличие и итоговую стоимость на всех с перелётом.';
     dialog(
       hot ? 'Заявка на горящий тур' : 'Запрос стоимости тура',
@@ -489,6 +499,116 @@
     for (const box of all(side, 'input:checked'))
       chip(box.value + (box.name === 'stars' ? ' ★' : ''), () => (box.checked = false));
   }
+  const live = get('[data-live-tours]');
+  const money = new Intl.NumberFormat('ru-KG');
+  const livePrice = (offer) => money.format(offer.price) + ' сом';
+  const liveMeals = {
+    'Завтраки': 'BB',
+    'Завтрак и ужин': 'HB',
+    'Трёхразовое питание': 'FB',
+    'Всё включено': 'AI',
+    'Ультра всё включено': 'UAI',
+    'Без питания': 'RO',
+  };
+  function offerDuration(offer) {
+    const total = nights(offer.nights, offer.nights);
+    return Number.isInteger(offer.transitNights) && offer.transitNights > 0 && offer.transitNights < offer.nights
+      ? total + ' · в отеле ' + nights(offer.nights - offer.transitNights, offer.nights - offer.transitNights)
+      : total;
+  }
+  let liveOffers,
+    liveSize = 5;
+  function renderLive(keep) {
+    if (!live) return;
+    if (!keep) liveSize = 5;
+    const list = one(live, '[data-live-list]');
+    const status = one(live, '[data-live-status]');
+    const more = one(live, '[data-live-more]');
+    const now = Date.now();
+    const first = today();
+    const query = cityKey(q.value);
+    const stars = ticked('stars');
+    const features = ticked('feature');
+    const matching = (liveOffers || []).filter((offer) => {
+      if (cityKey(origin.value) !== cityKey('Бишкек') || plan.adults !== 2 || plan.kids) return false;
+      if (offer.departureDate < first || offer.departureDate < plan.from || offer.departureDate > plan.to ||
+          offer.nights < plan.min || offer.nights > plan.max || Date.parse(offer.expiresAt) <= now ||
+          Date.parse(offer.observedAt) > now) return false;
+      if (country.value && offer.country !== country.value) return false;
+      if (resort.value && !cityKey(offer.destination || '').includes(cityKey(resort.value))) return false;
+      if (query && !cityKey(offer.hotel).includes(query)) return false;
+      if (budget.value && offer.price > +budget.value) return false;
+      if (meal.value) {
+        const code = (offer.meal || '').match(/^[A-Z]+/i)?.[0].toUpperCase();
+        if (code !== liveMeals[meal.value] && !(meal.value === 'Без питания' && code === 'OB')) return false;
+      }
+      if (flight.value === 'Чартерный' && offer.flight !== 'charter') return false;
+      if (flight.value === 'Регулярный' && offer.flight !== 'regular') return false;
+      if (['Только прямой', 'С пересадкой'].includes(flight.value)) return false;
+      if (chosen || stars.length || features.length) {
+        const hotel = skyTicketHotels.find((h) => h.country === offer.country &&
+          cityKey(h.name) === cityKey(offer.hotel.replace(/\s+\d\s*\*$/, '')));
+        const category = hotel ? String(hotel.stars) : offer.hotel.match(/\s(\d)\s*\*$/)?.[1];
+        if (chosen && hotel?.id !== chosen) return false;
+        if (stars.length && !stars.includes(category)) return false;
+        if (!features.every((feature) => hotel?.features.includes(feature))) return false;
+      }
+      return true;
+    }).sort((a, b) => a.price - b.price || a.departureDate.localeCompare(b.departureDate));
+    list.replaceChildren();
+    list.hidden = !matching.length;
+    more.hidden = matching.length <= liveSize;
+    status.hidden = !!matching.length;
+    status.textContent = liveOffers === undefined ? 'Загружаем предложения…' :
+      liveOffers === null ? 'Цены сейчас недоступны. Напишите менеджеру, чтобы проверить варианты.' :
+      'В каталоге нет цен по выбранным параметрам. Менеджер поможет подобрать варианты.';
+    for (const offer of matching.slice(0, liveSize)) {
+      const item = document.createElement('li');
+      const body = document.createElement('div');
+      const hotel = document.createElement('h3');
+      const details = document.createElement('p');
+      const price = document.createElement('strong');
+      const ask = document.createElement('button');
+      const place = [offer.country, offer.destination].filter(Boolean).join(', ');
+      hotel.textContent = offer.hotel;
+      details.textContent = [place, displayDate(offer.departureDate, true), offerDuration(offer), offer.meal].filter(Boolean).join(' · ');
+      price.textContent = livePrice(offer);
+      ask.type = 'button';
+      ask.className = 'btn whatsapp';
+      ask.textContent = 'Проверить цену';
+      ask.onclick = () => window.quoteTour([offer.hotel + ' · ' + place], offer);
+      body.append(hotel, details);
+      item.append(body, price, ask);
+      list.append(item);
+    }
+  }
+  if (live) {
+    one(live, '[data-live-more]').onclick = () => {
+      liveSize += 5;
+      renderLive(true);
+    };
+    fetch('https://ohayo.stride.kg/data/tourvisor.json', { cache: 'no-store', signal: AbortSignal.timeout(8000) })
+      .then((response) => {
+        if (!response.ok) throw new Error('Tourvisor feed unavailable');
+        return response.json();
+      })
+      .then(({ offers }) => {
+        if (!Array.isArray(offers)) throw new Error('Invalid Tourvisor feed');
+        liveOffers = offers.filter((offer) =>
+          typeof offer?.sourceId === 'string' && offer.sourceId.startsWith('tourvisor:') && offer.priceBasis === 'two_adults' && offer.currency === 'KGS' &&
+          Number.isFinite(offer.price) && offer.price > 0 && Number.isInteger(offer.nights) && offer.nights > 0 &&
+          typeof offer.country === 'string' && typeof offer.hotel === 'string' && !!offer.hotel.trim() &&
+          ['destination', 'room', 'meal'].every((field) => offer[field] == null || typeof offer[field] === 'string') &&
+          valid(offer.departureDate) &&
+          Number.isFinite(Date.parse(offer.observedAt)) && Number.isFinite(Date.parse(offer.expiresAt))
+        );
+        renderLive();
+      })
+      .catch(() => {
+        liveOffers = null;
+        renderLive();
+      });
+  }
   function render(keep = false) {
     if (!keep) size = 5;
     const { from, to, min, max } = plan;
@@ -543,6 +663,7 @@
     get('.pl-next').hidden = count <= size;
     list.hidden = !count;
     active();
+    renderLive(keep);
   }
   function expand(flag) {
     side.classList.toggle('is-open', flag);
