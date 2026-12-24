@@ -141,7 +141,7 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
       { passive: true },
     );
   }
-  document.querySelectorAll('[data-photos]').forEach((el) => {
+  window.initStayPhotoStrip = (el) => {
     const shots = JSON.parse(el.dataset.photos);
     const image = el.querySelector('img');
     let selected = 0;
@@ -152,7 +152,8 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
     };
     el.querySelectorAll('[data-step]').forEach((b) => (b.onclick = () => step(+b.dataset.step)));
     bindSwipe(el, step);
-  });
+  };
+  document.querySelectorAll('[data-photos]').forEach(window.initStayPhotoStrip);
 
   function initGallery() {
     const zoom = document.querySelector('.stay-zoom');

@@ -822,44 +822,48 @@
 }
 
 .pl-live {
-  margin: 20px 0;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
+  margin-block: 18px;
 }
-.pl-live h2,
-.pl-live h3,
-.pl-live p {
-  margin: 0 0 6px;
-}
-.pl-live h3 {
-  font-size: 1rem;
-}
-.pl-live p {
+.pl-live > p {
+  margin: 0 0 12px;
   font-size: 0.9rem;
 }
 .pl-live ul {
-  margin: 10px 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
-.pl-live li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 0;
-  border-top: 1px solid var(--line);
+.pl-live [data-live-more] {
+  margin-top: 18px;
 }
-.pl-live li button {
+.pl-media-slot {
+  display: block;
+  position: absolute;
+  inset: 0;
+}
+.pl-live-placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--blue);
+  background: var(--soft);
+}
+.pl-live-placeholder .icon {
+  width: 52px;
+  height: 52px;
+  opacity: .6;
+}
+.pl-live-price {
+  font-size: clamp(1rem, 1.55vw, 1.25rem);
   white-space: nowrap;
 }
+.pl-live-card .pl-links {
+  flex-wrap: wrap;
+}
 @media (max-width: 620px) {
-  .pl-live li {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .pl-live li > div {
-    grid-column: 1 / -1;
+  .pl-live-card .pl-links .btn {
+    width: 100%;
   }
 }
 
@@ -868,20 +872,4 @@
 .pl[data-tour-planner='hot'] .pl-filters select {
   min-width: 0;
   max-width: 100%;
-}
-.pl-live li > div {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-@media (max-width: 390px) {
-  .pl-live {
-    padding: 12px;
-  }
-  .pl-live li {
-    gap: 8px;
-  }
-  .pl-live li button {
-    white-space: normal;
-    min-width: 0;
-  }
 }

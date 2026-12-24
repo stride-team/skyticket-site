@@ -173,7 +173,7 @@
     meal = field('meal'),
     budget = field('budget');
   const order = get('[name=order]');
-  const list = get('.pl-items'),
+  const list = get('.pl-items:not([data-live-list])'),
     results = get('.pl-list');
   const button = (k) => get('[data-open="' + k + '"] strong');
   const cards = $all('[data-option]').map((el) => ({
@@ -466,13 +466,16 @@
       search.scrollIntoView({ block: 'center' });
     };
   };
-  function sendLink(id) {
-    const p = params();
+  function sendLink(id, offer) {
+    const p = offer ? new URLSearchParams({
+      country: offer.country, q: offer.hotel, from: offer.departureDate, to: offer.departureDate,
+      min: String(offer.nights), max: String(offer.nights),
+    }) : params();
     if (id) p.set('hotel', id);
     if (!p.get('country') && id) p.set('country', skyTicketHotels.find((h) => h.id === id).country);
     const address = location.origin + link(location.pathname, p);
     dialog(
-      id ? 'Поделиться туром' : 'Поделиться подборкой',
+      id || offer ? 'Поделиться туром' : 'Поделиться подборкой',
       `<p>Ссылка сохранит отели, даты и параметры поиска. Возраст детей в ссылку не входит.</p>
  <input class="msg" readonly aria-label="Ссылка на подборку">
  <button type="button" class="btn" data-copy>Копировать ссылку</button>
@@ -556,6 +559,84 @@
   let liveOffers,
     liveFetchFailed = false,
     liveSize = 20;
+  const hotelTitle = (name) => name.replace(/\s+[1-5]\s*[*★]$/, '');
+  const hotelKey = (name) => cityKey(hotelTitle(name));
+  const exactHotels = new Map();
+  for (const hotel of skyTicketHotels) {
+    const key = hotel.country + ':' + hotelKey(hotel.name);
+    exactHotels.set(key, exactHotels.has(key) ? null : hotel);
+  }
+  const liveCard = live && one(live, '[data-live-card]');
+  const destinationImages = new Map(live ? [...one(live, '[data-live-destinations]').content.children]
+    .map((item) => [item.dataset.country, item.dataset.image]) : []);
+
+  function liveTourCard(offer) {
+    const item = document.createElement('li');
+    const card = liveCard.content.firstElementChild.cloneNode(true);
+    const editorialHotel = exactHotels.get(offer.country + ':' + hotelKey(offer.hotel));
+    const photo = one(card, 'img');
+    const media = one(card, '.stay-image');
+    const matchedCard = editorialHotel && cards.find(({h}) => h.id === editorialHotel.id);
+    const photos = matchedCard ? JSON.parse(one(matchedCard.el, '.stay-image').dataset.photos) : [];
+    const hasPhotos = !!photos?.length;
+    const destinationImage = offer.country === 'Турция' && resortNames(offer).includes('Стамбул')
+      ? '/assets/istanbul.webp' : destinationImages.get(offer.country);
+    const links = all(card, '[data-view]');
+    const place = [offer.country, offer.destination].filter(Boolean).join(' · ');
+    const stars = one(card, '.stay-stars');
+    const category = hotelStars(offer);
+    stars.textContent = '★'.repeat(category);
+    stars.setAttribute('aria-label', category + ' звёзд');
+    stars.hidden = !category;
+    one(card, '[data-location]').textContent = place;
+    one(card, 'h3 [data-view]').textContent = hotelTitle(offer.hotel);
+    one(card, '[data-flight]').textContent = 'Из Бишкека' + (offer.flight === 'charter' ? ' · чартер' : '');
+    one(card, '[data-stay]').textContent = displayDate(offer.departureDate, true) + ' · ' + offerDuration(offer);
+    const details = one(card, '[data-card-details]');
+    details.textContent = [offer.room, mealName(offer)].filter(Boolean).join(' · ');
+    details.hidden = !details.textContent;
+    one(card, '[data-live-price]').textContent = livePrice(offer);
+    one(card, '[data-inquire]').onclick = () => window.quoteTour([offer.hotel + ' · ' + place], offer);
+    const share = one(card, '[data-send-link]');
+    share.setAttribute('aria-label', 'Поделиться туром в ' + offer.hotel);
+    share.onclick = () => sendLink('', offer);
+    if (editorialHotel) {
+      const request = new URLSearchParams({
+        plan: 'hot', country: offer.country, from: offer.departureDate, to: offer.departureDate,
+        min: String(offer.nights), max: String(offer.nights),
+      });
+      for (const slot of links) {
+        const link = document.createElement('a');
+        link.className = slot.className;
+        link.href = editorialHotel.url + '?' + request;
+        if (slot.contains(photo)) link.setAttribute('aria-label', 'Фото и описание ' + hotelTitle(offer.hotel));
+        link.append(...slot.childNodes);
+        slot.replaceWith(link);
+      }
+      one(card, '[data-save]').dataset.save = editorialHotel.id;
+      one(card, '[data-compare]').dataset.compare = editorialHotel.id;
+    } else {
+      one(card, '.pl-links [data-view]').remove();
+      one(card, '.stay-choices').remove();
+    }
+    if (hasPhotos || destinationImage) {
+      photo.src = hasPhotos ? photos[0][0] : destinationImage;
+      photo.alt = hasPhotos ? photos[0][1] : '';
+      photo.hidden = false;
+      one(media, '.pl-live-placeholder').remove();
+      one(media, '.pl-destination-badge').hidden = hasPhotos;
+    }
+    if (hasPhotos && photos.length > 1) {
+      media.dataset.photos = JSON.stringify(photos);
+      one(media, '[data-picture-index]').textContent = '1 / ' + photos.length;
+      window.initStayPhotoStrip(media);
+    } else {
+      one(media, '.stay-arrows').remove();
+      one(media, '.stay-badge:not(.pl-destination-badge)').remove();
+    }
+    item.append(card);
+    return item;
+  }
   function renderLive(keep) {
     if (!live) return;
     if (!keep) liveSize = 20;
@@ -602,25 +683,7 @@
         'В каталоге нет данных для выбранного типа перелёта. Уберите фильтр или уточните рейс у менеджера.' :
       liveFetchFailed ? 'Цены сейчас недоступны. Напишите менеджеру, чтобы проверить варианты.' :
       'В каталоге нет цен по выбранным параметрам. Менеджер поможет подобрать варианты.';
-    for (const offer of matching.slice(0, liveSize)) {
-      const item = document.createElement('li');
-      const body = document.createElement('div');
-      const hotel = document.createElement('h3');
-      const details = document.createElement('p');
-      const price = document.createElement('strong');
-      const ask = document.createElement('button');
-      const place = [offer.country, offer.destination].filter(Boolean).join(', ');
-      hotel.textContent = offer.hotel;
-      details.textContent = [place, displayDate(offer.departureDate, true), offerDuration(offer), offer.meal].filter(Boolean).join(' · ');
-      price.textContent = livePrice(offer);
-      ask.type = 'button';
-      ask.className = 'btn whatsapp';
-      ask.textContent = 'Проверить цену';
-      ask.onclick = () => window.quoteTour([offer.hotel + ' · ' + place], offer);
-      body.append(hotel, details);
-      item.append(body, price, ask);
-      list.append(item);
-    }
+    for (const offer of matching.slice(0, liveSize)) list.append(liveTourCard(offer));
   }
   if (live) {
     one(live, '[data-live-more]').onclick = () => {
