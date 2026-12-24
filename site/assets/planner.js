@@ -468,10 +468,10 @@
       tourvisorMealName(offer),
       'Цена в каталоге — ' + livePrice(offer),
     ].filter(Boolean).join('\n') : summary(names);
-    const text =
-      'Здравствуйте, SkyTicket!\n' +
-      request +
-      '\nПодскажите, пожалуйста, наличие и итоговую стоимость на всех с перелётом.';
+    const question = hot
+      ? 'Подскажите, пожалуйста, какие услуги входят в тур, есть ли места и сколько поездка стоит на всех.'
+      : 'Подскажите, пожалуйста, наличие и итоговую стоимость на всех с перелётом.';
+    const text = 'Здравствуйте, SkyTicket!\n' + request + '\n' + question;
     dialog(
       hot ? 'Заявка на горящий тур' : 'Запрос стоимости тура',
       `<p>Проверьте текст. ${plan.kids && !plan.ages ? 'Добавьте возраст детей на дату вылета. ' : ''}Сообщение отправите сами в WhatsApp.</p><textarea class="msg" rows="10" maxlength="2200" aria-label="Текст заявки"></textarea><a class="btn whatsapp" target="_blank" rel="noopener noreferrer">${icon('whatsapp')}Открыть WhatsApp</a><button type="button" class="link" data-edit>Изменить параметры</button>`,
@@ -920,10 +920,11 @@
           signal: AbortSignal.timeout(8000),
         });
         if (!response.ok) throw new Error('Tourvisor feed unavailable');
-        const { offers } = await response.json();
+        const { offers, pendingOffers } = await response.json();
         if (!Array.isArray(offers)) throw new Error('Invalid Tourvisor feed');
+        const heldIds = new Set(Array.isArray(pendingOffers) ? pendingOffers.map((offer) => offer?.id) : []);
         liveOffers = offers.filter((offer) =>
-          typeof offer?.id === 'string' && /^tourvisor-[0-9a-f]{24}$/.test(offer.id) &&
+          typeof offer?.id === 'string' && /^tourvisor-[0-9a-f]{24}$/.test(offer.id) && !heldIds.has(offer.id) &&
           offer.sourceId === 'tourvisor:' + offer.country && offer.priceBasis === 'two_adults' && offer.currency === 'KGS' &&
           Number.isFinite(offer.price) && offer.price > 0 && Number.isInteger(offer.nights) && offer.nights > 0 &&
           typeof offer.country === 'string' && !!offer.country.trim() &&

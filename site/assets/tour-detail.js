@@ -43,11 +43,23 @@
   const money = new Intl.NumberFormat('ru-KG');
   let expires;
   let expiryTimer;
+  let refreshTimer;
+  let currentOffer;
+  let loading = false;
+  let lastAttempt = -Infinity;
+  const refreshInterval = 5 * 60 * 1000;
+
+  function clearDraft() {
+    if (modal.open) modal.close();
+    draft.value = '';
+    updateSend();
+  }
 
   function showState(message, canRetry = false) {
     clearTimeout(expiryTimer);
     expires = undefined;
-    if (modal.open) modal.close();
+    currentOffer = undefined;
+    clearDraft();
     content.hidden = true;
     title.textContent = 'Детали тура';
     find('[data-tour-place]').hidden = true;
@@ -73,7 +85,7 @@
     expiryTimer = setTimeout(watchExpiry, Math.min(expires - Date.now(), 2_147_483_647));
   }
 
-  function parseOffer(offer) {
+  function parseOffer(offer, pending = false) {
     const observed = Date.parse(offer?.observedAt);
     const expiresAt = Date.parse(offer?.expiresAt);
     const date = Date.parse(offer?.departureDate);
@@ -82,7 +94,7 @@
       !offer || typeof offer.country !== 'string' || offer.sourceId !== 'tourvisor:' + offer.country ||
       typeof offer.hotel !== 'string' || !clean(offer.hotel) || !clean(offer.country) ||
       offer.currency !== 'KGS' || offer.priceBasis !== 'two_adults' ||
-      !Number.isFinite(offer.price) || offer.price <= 0 ||
+      (!pending && (!Number.isFinite(offer.price) || offer.price <= 0)) ||
       !Number.isInteger(offer.nights) || offer.nights <= 0 ||
       !Number.isFinite(observed) || observed > now || !Number.isFinite(expiresAt) ||
       !/^\d{4}-\d{2}-\d{2}$/.test(offer.departureDate) || !Number.isFinite(date) ||
@@ -98,7 +110,7 @@
     return {
       hotel: hotelTitle(hotel), country: text('country'), destination: text('destination'), program: text('program'),
       stars, nights: offer.nights, transit, departure: offer.departureDate, flight: tourvisorFlightName(offer.flight),
-      room: text('room'), meal: tourvisorMealName(offer), operator: text('operator'), price: offer.price, expiresAt,
+      room: text('room'), meal: tourvisorMealName(offer), operator: text('operator'), price: pending ? null : offer.price, expiresAt,
       image: tourvisorPhoto(offer.image), hotelRating: text('hotelRating'), hotelDescription: text('hotelDescription'),
     };
   }
@@ -142,8 +154,16 @@
   }
 
   function render(offer) {
+    const previous = currentOffer;
+    currentOffer = offer;
     expires = Math.min(offer.expiresAt, bishkekMidnight(offer.departure));
-    const price = money.format(offer.price) + ' сом';
+    if (previous && Object.keys(offer).every((key) => key === 'expiresAt' || previous[key] === offer[key])) {
+      watchExpiry();
+      return;
+    }
+    clearDraft();
+    if (photoDialog.open) photoDialog.close();
+    const price = offer.price === null ? '' : money.format(offer.price) + ' сом';
     const duration = nights(offer.nights) + (offer.transit
       ? ' · в отеле ' + nights(offer.nights - offer.transit) + ' · в дороге ' + nights(offer.transit) : '');
     const tripDate = displayDate(offer.departure, true);
@@ -155,7 +175,10 @@
     find('[data-tour-departure]').textContent = tripDate;
     find('[data-tour-duration]').textContent = duration;
     document.title = offer.hotel + ' — тур из Бишкека | SkyTicket';
-    find('[data-tour-price]').textContent = price;
+    find('[data-tour-price]').textContent = price || 'Цена уточняется';
+    find('[data-tour-quote-label]').textContent = price ? 'Уточнить наличие' : 'Уточнить цену и наличие';
+    find('[data-tour-price-note]').textContent = price ? 'Менеджер подтвердит цену, наличие мест и состав тура.' :
+      'Менеджер проверит цену и наличие мест для двух взрослых.';
     const starBadge = find('[data-tour-stars]');
     starBadge.hidden = !offer.stars;
     starBadge.setAttribute('aria-label', 'Категория отеля — ' + offer.stars);
@@ -176,7 +199,7 @@
       ['Номер', offer.room],
       ['Питание', offer.meal],
       ['Туроператор', offer.operator],
-      ['Перелёт', offer.flight],
+      ['Тип рейса', offer.flight],
     ];
     facts.replaceChildren();
     for (const [key, value] of details.slice(5)) {
@@ -197,7 +220,7 @@
         'Здравствуйте, SkyTicket! Уточните, пожалуйста, наличие и итоговую стоимость тура.',
         'Отель — ' + offer.hotel + (offer.stars ? ' ' + offer.stars + '★' : ''),
         ...details.filter(([, value]) => value).map(([key, value]) => key + ' — ' + value),
-        'Цена в каталоге — ' + price + ' за двух взрослых.',
+        ...(price ? ['Цена в каталоге — ' + price + ' за двух взрослых.'] : []),
       ].join('\n');
       updateSend();
       modal.showModal();
@@ -220,18 +243,38 @@
 
   async function load() {
     if (!id) return showState('Ссылка на тур неполная. Откройте предложение из каталога.');
-    showState('Проверяем наличие предложения…');
+    if (loading || document.hidden) return;
+    loading = true;
+    lastAttempt = Date.now();
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(refreshIfDue, refreshInterval);
+    const initial = !currentOffer;
+    if (initial) showState('Проверяем наличие предложения…');
     try {
-      const response = await fetch(tourFeedURL(), { cache: 'no-store', signal: AbortSignal.timeout(12_000) });
+      const response = await fetch(tourFeedURL(), { cache: 'no-cache', signal: AbortSignal.timeout(12_000) });
       if (!response.ok) throw new Error('Tour catalog request failed');
       const result = await response.json();
       if (!Array.isArray(result.offers)) throw new Error('Tour catalog response is invalid');
+      const pending = Array.isArray(result.pendingOffers) ? result.pendingOffers.find(offer => offer?.id === id) : null;
       const selected = result.offers.find(offer => offer?.id === id);
-      const offer = selected && parseOffer(selected);
+      const offer = pending ? parseOffer(pending, true) : selected && parseOffer(selected);
       if (!offer) return expired();
       render(offer);
     } catch {
-      showState('Не удалось загрузить условия тура. Попробуйте ещё раз или вернитесь в каталог.', true);
+      if (initial) showState('Не удалось загрузить условия тура. Попробуйте ещё раз или вернитесь в каталог.', true);
+    } finally {
+      loading = false;
+    }
+  }
+
+  function refreshIfDue() {
+    if (!id || document.hidden) return;
+    const delay = refreshInterval - (Date.now() - lastAttempt);
+    if (delay <= 0) {
+      void load();
+    } else {
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(refreshIfDue, delay);
     }
   }
 
@@ -244,8 +287,11 @@
     }
   });
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && expires) watchExpiry();
+    if (document.hidden) return;
+    if (expires) watchExpiry();
+    refreshIfDue();
   });
+  window.addEventListener('pageshow', refreshIfDue);
   if (id) {
     const canonical = document.querySelector('link[rel="canonical"]');
     const address = new URL(canonical.href);
