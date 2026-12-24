@@ -466,18 +466,22 @@
       search.scrollIntoView({ block: 'center' });
     };
   };
+  function tourURL(offer, includeBack = false) {
+    const params = new URLSearchParams({ id: offer.id });
+    if (includeBack && location.pathname === '/goryashchie-tury/' && location.search) {
+      params.set('back', location.pathname + location.search);
+    }
+    return '/goryashchie-tury/tur/?' + params;
+  }
   function sendLink(id, offer) {
-    const p = offer ? new URLSearchParams({
-      country: offer.country, q: offer.hotel, from: offer.departureDate, to: offer.departureDate,
-      min: String(offer.nights), max: String(offer.nights),
-    }) : params();
+    const p = params();
     if (id) p.set('hotel', id);
     if (!p.get('country') && id) p.set('country', skyTicketHotels.find((h) => h.id === id).country);
-    const address = location.origin + link(location.pathname, p);
+    const address = location.origin + (offer ? tourURL(offer) : link(location.pathname, p));
     dialog(
       id || offer ? 'Поделиться туром' : 'Поделиться подборкой',
-      `<p>Ссылка сохранит отели, даты и параметры поиска. Возраст детей в ссылку не входит.</p>
- <input class="msg" readonly aria-label="Ссылка на подборку">
+      `${offer ? '' : '<p>Ссылка сохранит отели, даты и параметры поиска. Возраст детей в ссылку не входит.</p>'}
+ <input class="msg" readonly aria-label="${offer ? 'Ссылка на тур' : 'Ссылка на подборку'}">
  <button type="button" class="btn" data-copy>Копировать ссылку</button>
  <button type="button" class="link" data-native>Поделиться</button><p role="status"></p>`,
     );
@@ -600,32 +604,40 @@
     const share = one(card, '[data-send-link]');
     share.setAttribute('aria-label', 'Поделиться туром в ' + offer.hotel);
     share.onclick = () => sendLink('', offer);
+    for (const slot of links) {
+      const link = document.createElement('a');
+      link.className = slot.className;
+      link.href = tourURL(offer, true);
+      if (slot.contains(photo)) link.setAttribute('aria-label', 'Подробнее о туре в ' + hotelTitle(offer.hotel));
+      link.append(...slot.childNodes);
+      slot.replaceWith(link);
+    }
     if (editorialHotel) {
-      const request = new URLSearchParams({
-        plan: 'hot', country: offer.country, from: offer.departureDate, to: offer.departureDate,
-        min: String(offer.nights), max: String(offer.nights),
-      });
-      for (const slot of links) {
-        const link = document.createElement('a');
-        link.className = slot.className;
-        link.href = editorialHotel.url + '?' + request;
-        if (slot.contains(photo)) link.setAttribute('aria-label', 'Фото и описание ' + hotelTitle(offer.hotel));
-        link.append(...slot.childNodes);
-        slot.replaceWith(link);
-      }
       one(card, '[data-save]').dataset.save = editorialHotel.id;
       one(card, '[data-compare]').dataset.compare = editorialHotel.id;
     } else {
-      one(card, '.pl-links [data-view]').remove();
       one(card, '.stay-choices').remove();
     }
-    if (hasPhotos || destinationImage) {
-      photo.src = hasPhotos ? photos[0][0] : destinationImage;
-      photo.alt = hasPhotos ? photos[0][1] : '';
-      photo.hidden = false;
-      one(media, '.pl-live-placeholder').remove();
-      one(media, '.pl-destination-badge').hidden = hasPhotos;
-    }
+    const badge = one(media, '.pl-destination-badge');
+    const fallback = '/assets/wing.webp';
+    const setImageBadge = () => {
+      const isFallback = photo.getAttribute('src') === fallback;
+      badge.hidden = hasPhotos && !isFallback;
+      const counter = one(media, '.stay-badge:not(.pl-destination-badge)');
+      if (counter) counter.hidden = isFallback;
+      badge.textContent = isFallback ? 'Иллюстрация поездки' : 'Иллюстрация направления';
+    };
+    photo.addEventListener('load', setImageBadge);
+    photo.addEventListener('error', () => {
+      if (photo.getAttribute('src') === fallback) return;
+      photo.src = fallback;
+      photo.alt = '';
+      setImageBadge();
+    });
+    photo.src = hasPhotos ? photos[0][0] : destinationImage || fallback;
+    photo.alt = hasPhotos ? photos[0][1] : '';
+    photo.hidden = false;
+    setImageBadge();
     if (hasPhotos && photos.length > 1) {
       media.dataset.photos = JSON.stringify(photos);
       one(media, '[data-picture-index]').textContent = '1 / ' + photos.length;
@@ -728,7 +740,8 @@
         const { offers } = await response.json();
         if (!Array.isArray(offers)) throw new Error('Invalid Tourvisor feed');
         liveOffers = offers.filter((offer) =>
-          typeof offer?.sourceId === 'string' && offer.sourceId.startsWith('tourvisor:') && offer.priceBasis === 'two_adults' && offer.currency === 'KGS' &&
+          typeof offer?.id === 'string' && !!offer.id &&
+          typeof offer.sourceId === 'string' && offer.sourceId.startsWith('tourvisor:') && offer.priceBasis === 'two_adults' && offer.currency === 'KGS' &&
           Number.isFinite(offer.price) && offer.price > 0 && Number.isInteger(offer.nights) && offer.nights > 0 &&
           typeof offer.country === 'string' && !!offer.country.trim() &&
           typeof offer.hotel === 'string' && !!offer.hotel.trim() &&

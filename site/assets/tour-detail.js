@@ -1,0 +1,229 @@
+(() => {
+  'use strict';
+
+  const root = document.querySelector('[data-tour-detail]');
+  if (!root) return;
+
+  const catalog = '/goryashchie-tury/';
+  const feed = 'https://ohayo.stride.kg/data/tourvisor.json';
+  const params = new URLSearchParams(location.search);
+  const ids = params.getAll('id');
+  const id = ids.length === 1 && /^tourvisor-[0-9a-f]{24}$/.test(ids[0]) ? ids[0] : '';
+  const back = params.get('back');
+  if (back && (back === catalog || back.startsWith(catalog + '?')) && !/[#\\\u0000-\u001f\u007f]/.test(back)) {
+    root.querySelectorAll('[data-tour-back]').forEach(link => { link.href = back; });
+  }
+
+  const find = (selector) => root.querySelector(selector);
+  const title = find('[data-tour-title]');
+  const state = find('[data-tour-state]');
+  const status = find('[data-tour-status]');
+  const retry = find('[data-tour-retry]');
+  const content = find('[data-tour-content]');
+  const facts = find('[data-tour-facts]');
+  const quote = find('[data-tour-quote]');
+  const modal = find('[data-tour-dialog]');
+  const draft = find('[data-tour-draft]');
+  const send = find('[data-tour-send]');
+  const recipient = new URL(send.href);
+  const image = find('[data-tour-image]');
+  const caption = find('[data-tour-image-caption]');
+  const destinations = new Map([...find('[data-tour-destinations]').content.children]
+    .map((element) => [element.dataset.country, element.dataset.image]));
+  const money = new Intl.NumberFormat('ru-KG');
+  const checkedAt = new Intl.DateTimeFormat('ru-KG', {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bishkek',
+  });
+  let expires;
+  let expiryTimer;
+
+  function showState(message, canRetry = false) {
+    clearTimeout(expiryTimer);
+    expires = undefined;
+    if (modal.open) modal.close();
+    content.hidden = true;
+    title.textContent = 'Детали тура';
+    document.title = 'Детали тура из Бишкека | SkyTicket';
+    status.textContent = message;
+    retry.hidden = !canRetry;
+    state.hidden = false;
+  }
+
+  function expired() {
+    showState('Цена этого тура больше не актуальна. В каталоге могут быть другие даты или предложения.', true);
+  }
+
+  function stillCurrent() {
+    return expires && expires > Date.now();
+  }
+
+  function watchExpiry() {
+    clearTimeout(expiryTimer);
+    if (!stillCurrent()) return expired();
+    expiryTimer = setTimeout(watchExpiry, Math.min(expires - Date.now(), 2_147_483_647));
+  }
+
+  function parseOffer(offer) {
+    const observed = Date.parse(offer?.observedAt);
+    const expiresAt = Date.parse(offer?.expiresAt);
+    const date = Date.parse(offer?.departureDate);
+    const now = Date.now();
+    if (
+      !offer || typeof offer.country !== 'string' || offer.sourceId !== 'tourvisor:' + offer.country ||
+      typeof offer.hotel !== 'string' || !clean(offer.hotel) || !clean(offer.country) ||
+      offer.currency !== 'KGS' || offer.priceBasis !== 'two_adults' ||
+      !Number.isFinite(offer.price) || offer.price <= 0 ||
+      !Number.isInteger(offer.nights) || offer.nights <= 0 ||
+      !Number.isFinite(observed) || observed > now || !Number.isFinite(expiresAt) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(offer.departureDate) || !Number.isFinite(date) ||
+      iso(new Date(date)) !== offer.departureDate
+    ) throw new Error('Invalid tour offer');
+    if (expiresAt <= now || offer.departureDate < today()) return null;
+
+    const text = (key) => typeof offer[key] === 'string' ? clean(offer[key]) : '';
+    const transit = Number.isInteger(offer.transitNights) &&
+      offer.transitNights > 0 && offer.transitNights < offer.nights ? offer.transitNights : 0;
+    const hotel = text('hotel');
+    const stars = Number(hotel.match(/\s([1-5])\s*[*★]$/)?.[1] || 0);
+    return {
+      hotel: hotelTitle(hotel), country: text('country'), destination: text('destination') || text('program'),
+      stars, nights: offer.nights, transit, departure: offer.departureDate, charter: offer.flight === 'charter',
+      room: text('room'), meal: text('meal'), operator: text('operator'), price: offer.price, observed, expiresAt,
+    };
+  }
+
+  function hotelTitle(name) {
+    return name.replace(/\s+[1-5]\s*[*★]$/, '');
+  }
+
+  function nights(value) {
+    return value + ' ' + ({ one: 'ночь', few: 'ночи', many: 'ночей' })[plural.select(value)];
+  }
+
+  function showImage(offer) {
+    const exact = skyTicketHotels.filter((hotel) =>
+      hotel.country === offer.country && cityKey(hotelTitle(hotel.name)) === cityKey(offer.hotel));
+    const destination = offer.country === 'Турция' &&
+      offer.destination.split(',').some(part => part.trim() === 'Стамбул')
+      ? '/assets/istanbul.webp' : destinations.get(offer.country);
+    const alternatives = [];
+    if (exact.length === 1) alternatives.push([exact[0].pic, 'Фото отеля', offer.hotel]);
+    if (destination) alternatives.push([destination, 'Иллюстрация направления', '']);
+    alternatives.push(['/assets/wing.webp', 'Иллюстрация поездки', '']);
+    image.hidden = false;
+    const next = () => {
+      if (!alternatives.length) {
+        image.hidden = true;
+        caption.textContent = '';
+        return;
+      }
+      const [src, label, alt] = alternatives.shift();
+      image.alt = alt;
+      caption.textContent = label;
+      image.src = src;
+    };
+    image.onerror = next;
+    next();
+  }
+
+  function render(offer) {
+    expires = offer.expiresAt;
+    const price = money.format(offer.price) + ' сом';
+    const duration = nights(offer.nights) + (offer.transit
+      ? ' · в отеле ' + nights(offer.nights - offer.transit) + ' · в дороге ' + nights(offer.transit) : '');
+    const tripDate = displayDate(offer.departure, true);
+    const place = [...new Set([offer.country, offer.destination].filter(Boolean))].join(' · ');
+    title.textContent = offer.hotel;
+    document.title = offer.hotel + ' — тур из Бишкека | SkyTicket';
+    find('[data-tour-price]').textContent = price;
+    find('[data-tour-observed]').textContent = 'Цена проверена ' + checkedAt.format(offer.observed) + ' по Бишкеку.';
+    const starBadge = find('[data-tour-stars]');
+    starBadge.hidden = !offer.stars;
+    starBadge.setAttribute('aria-label', 'Категория отеля — ' + offer.stars);
+    starBadge.textContent = '★'.repeat(offer.stars);
+    const details = [
+      ['Куда', place],
+      ['Город вылета', 'Бишкек'],
+      ['Дата вылета', tripDate],
+      ['Продолжительность', duration],
+      ['Туристы', 'Двое взрослых'],
+      ['Номер', offer.room],
+      ['Питание', offer.meal],
+      ['Туроператор', offer.operator],
+      ['Перелёт', offer.charter ? 'Чартер' : ''],
+    ];
+    facts.replaceChildren();
+    for (const [key, value] of details) {
+      if (!value) continue;
+      const row = document.createElement('div');
+      for (const [tag, text] of [['dt', key], ['dd', value]]) {
+        const item = document.createElement(tag);
+        item.textContent = text;
+        row.append(item);
+      }
+      facts.append(row);
+    }
+    showImage(offer);
+    quote.onclick = () => {
+      if (!stillCurrent()) return expired();
+      draft.value = [
+        'Здравствуйте, SkyTicket! Уточните, пожалуйста, наличие и итоговую стоимость тура.',
+        'Отель — ' + offer.hotel + (offer.stars ? ' ' + offer.stars + '★' : ''),
+        ...details.filter(([, value]) => value).map(([key, value]) => key + ' — ' + value),
+        'Цена в каталоге — ' + price + ' за двух взрослых.',
+      ].join('\n');
+      updateSend();
+      modal.showModal();
+    };
+    state.hidden = true;
+    content.hidden = false;
+    watchExpiry();
+  }
+
+  function updateSend() {
+    if (!draft.value.trim()) {
+      send.removeAttribute('href');
+      send.setAttribute('aria-disabled', 'true');
+      return;
+    }
+    recipient.searchParams.set('text', draft.value.trim());
+    send.href = recipient.href;
+    send.removeAttribute('aria-disabled');
+  }
+
+  async function load() {
+    if (!id) return showState('Ссылка на тур неполная. Откройте предложение из каталога.');
+    showState('Проверяем наличие предложения…');
+    try {
+      const response = await fetch(feed, { cache: 'no-store', signal: AbortSignal.timeout(12_000) });
+      if (!response.ok) throw new Error('Tour catalog request failed');
+      const result = await response.json();
+      if (!Array.isArray(result.offers)) throw new Error('Tour catalog response is invalid');
+      const selected = result.offers.find(offer => offer?.id === id);
+      const offer = selected && parseOffer(selected);
+      if (!offer) return expired();
+      render(offer);
+    } catch {
+      showState('Не удалось загрузить условия тура. Попробуйте ещё раз или вернитесь в каталог.', true);
+    }
+  }
+
+  retry.addEventListener('click', load);
+  draft.addEventListener('input', updateSend);
+  send.addEventListener('click', (event) => {
+    if (!stillCurrent()) {
+      event.preventDefault();
+      expired();
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && expires) watchExpiry();
+  });
+  if (id) {
+    const canonical = document.querySelector('link[rel="canonical"]');
+    const address = new URL(canonical.href);
+    address.searchParams.set('id', id);
+    canonical.href = address.href;
+  }
+  void load();
+})();

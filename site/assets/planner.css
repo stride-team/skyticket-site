@@ -841,19 +841,6 @@
   position: absolute;
   inset: 0;
 }
-.pl-live-placeholder {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  color: var(--blue);
-  background: var(--soft);
-}
-.pl-live-placeholder .icon {
-  width: 52px;
-  height: 52px;
-  opacity: .6;
-}
 .pl-live-price {
   font-size: clamp(1rem, 1.55vw, 1.25rem);
   white-space: nowrap;
