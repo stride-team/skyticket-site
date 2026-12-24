@@ -518,6 +518,7 @@
       : total;
   }
   let liveOffers,
+    liveFetchFailed = false,
     liveSize = 5;
   function renderLive(keep) {
     if (!live) return;
@@ -561,7 +562,7 @@
     more.hidden = matching.length <= liveSize;
     status.hidden = !!matching.length;
     status.textContent = liveOffers === undefined ? 'Загружаем предложения…' :
-      liveOffers === null ? 'Цены сейчас недоступны. Напишите менеджеру, чтобы проверить варианты.' :
+      liveFetchFailed ? 'Цены сейчас недоступны. Напишите менеджеру, чтобы проверить варианты.' :
       'В каталоге нет цен по выбранным параметрам. Менеджер поможет подобрать варианты.';
     for (const offer of matching.slice(0, liveSize)) {
       const item = document.createElement('li');
@@ -588,12 +589,20 @@
       liveSize += 5;
       renderLive(true);
     };
-    fetch('https://ohayo.stride.kg/data/tourvisor.json', { cache: 'no-store', signal: AbortSignal.timeout(8000) })
-      .then((response) => {
+    const refreshInterval = 5 * 60 * 1000;
+    let lastAttempt = -Infinity;
+    let loading = false;
+    async function refreshLive() {
+      if (document.hidden || loading || Date.now() - lastAttempt < refreshInterval) return;
+      loading = true;
+      lastAttempt = Date.now();
+      try {
+        const response = await fetch('https://ohayo.stride.kg/data/tourvisor.json', {
+          cache: 'no-store',
+          signal: AbortSignal.timeout(8000),
+        });
         if (!response.ok) throw new Error('Tourvisor feed unavailable');
-        return response.json();
-      })
-      .then(({ offers }) => {
+        const { offers } = await response.json();
         if (!Array.isArray(offers)) throw new Error('Invalid Tourvisor feed');
         liveOffers = offers.filter((offer) =>
           typeof offer?.sourceId === 'string' && offer.sourceId.startsWith('tourvisor:') && offer.priceBasis === 'two_adults' && offer.currency === 'KGS' &&
@@ -614,18 +623,26 @@
         for (const name of [...countries].sort((a, b) => a.localeCompare(b, 'ru'))) {
           if (!existing.has(name)) country.add(new Option(name, name));
         }
-        if (pendingCountry) {
-          setSelect(country, pendingCountry);
-          pendingCountry = null;
-          updateResorts();
-        }
-        render(true);
-      })
-      .catch(() => {
-        liveOffers = null;
+        liveFetchFailed = false;
+      } catch {
+        liveFetchFailed = true;
+        liveOffers ??= [];
+      } finally {
+        loading = false;
+      }
+      if (pendingCountry) {
+        setSelect(country, pendingCountry);
         pendingCountry = null;
+        updateResorts();
         render(true);
-      });
+      } else {
+        renderLive(true);
+      }
+    }
+    refreshLive();
+    window.setInterval(refreshLive, refreshInterval);
+    document.addEventListener('visibilitychange', refreshLive);
+    window.addEventListener('pageshow', refreshLive);
   }
   function render(keep = false) {
     if (!keep) size = 5;
