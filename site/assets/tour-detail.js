@@ -86,7 +86,7 @@
     const hotel = text('hotel');
     const stars = Number(hotel.match(/\s([1-5])\s*[*★]$/)?.[1] || 0);
     return {
-      hotel: hotelTitle(hotel), country: text('country'), destination: text('destination') || text('program'),
+      hotel: hotelTitle(hotel), country: text('country'), destination: text('destination'), program: text('program'),
       stars, nights: offer.nights, transit, departure: offer.departureDate, charter: offer.flight === 'charter',
       room: text('room'), meal: text('meal'), operator: text('operator'), price: offer.price, observed, expiresAt,
     };
@@ -136,7 +136,7 @@
     title.textContent = offer.hotel;
     document.title = offer.hotel + ' — тур из Бишкека | SkyTicket';
     find('[data-tour-price]').textContent = price;
-    find('[data-tour-observed]').textContent = 'Цена проверена ' + checkedAt.format(offer.observed) + ' по Бишкеку.';
+    find('[data-tour-observed]').textContent = 'Цена найдена ' + checkedAt.format(offer.observed) + ' по Бишкеку.';
     const starBadge = find('[data-tour-stars]');
     starBadge.hidden = !offer.stars;
     starBadge.setAttribute('aria-label', 'Категория отеля — ' + offer.stars);
@@ -147,6 +147,7 @@
       ['Дата вылета', tripDate],
       ['Продолжительность', duration],
       ['Туристы', 'Двое взрослых'],
+      ['Программа тура', offer.program !== offer.destination && offer.program !== offer.country ? offer.program : ''],
       ['Номер', offer.room],
       ['Питание', offer.meal],
       ['Туроператор', offer.operator],
