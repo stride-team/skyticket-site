@@ -449,6 +449,10 @@
     return true;
   }
   window.quoteTour = (names = [], offer) => {
+    if (offer && !currentLiveOffer(offer)) {
+      render(true);
+      return;
+    }
     if (!canSend()) return;
     if (!names.length && chosen) {
       const h = skyTicketHotels.find((item) => item.id === chosen);
@@ -474,6 +478,12 @@
     );
     const draft = one(form, 'textarea'),
       a = one(form, 'a');
+    if (offer) a.onclick = (event) => {
+      if (currentLiveOffer(offer)) return;
+      event.preventDefault();
+      modal.close();
+      render(true);
+    };
     draft.value = text;
     draft.oninput = () => {
       const to = document.querySelector('a.chat');
@@ -596,6 +606,11 @@
   }
   let liveOffers;
   let liveFetchFailed = false;
+  function currentLiveOffer(offer) {
+    const now = Date.now();
+    const first = today();
+    return liveOffers?.some((current) => current.id === offer.id && current.price === offer.price && validLive(current, now, first));
+  }
   const hotelTitle = (name) => name.replace(/\s+[1-5]\s*[*★]$/, '');
   const hotelKey = (name) => cityKey(hotelTitle(name));
   const exactHotels = new Map();
@@ -873,6 +888,25 @@
       }
       updateResorts(selected);
     }
+    let expiryTimer;
+    let nextExpiry = Infinity;
+    function scheduleLiveExpiry() {
+      clearTimeout(expiryTimer);
+      const now = Date.now();
+      const first = today();
+      nextExpiry = (liveOffers || []).reduce((deadline, offer) => validLive(offer, now, first)
+        ? Math.min(deadline, Date.parse(offer.expiresAt)) : deadline, Infinity);
+      if (Number.isFinite(nextExpiry)) {
+        expiryTimer = setTimeout(expireLiveIfDue, Math.min(nextExpiry - now, 2_147_483_647));
+      }
+    }
+    function expireLiveIfDue() {
+      if (Date.now() >= nextExpiry) {
+        updateLiveOptions();
+        render(true);
+      }
+      scheduleLiveExpiry();
+    }
     const refreshInterval = 5 * 60 * 1000;
     let lastAttempt = -Infinity;
     let loading = false;
@@ -889,8 +923,8 @@
         const { offers } = await response.json();
         if (!Array.isArray(offers)) throw new Error('Invalid Tourvisor feed');
         liveOffers = offers.filter((offer) =>
-          typeof offer?.id === 'string' && !!offer.id &&
-          typeof offer.sourceId === 'string' && offer.sourceId.startsWith('tourvisor:') && offer.priceBasis === 'two_adults' && offer.currency === 'KGS' &&
+          typeof offer?.id === 'string' && /^tourvisor-[0-9a-f]{24}$/.test(offer.id) &&
+          offer.sourceId === 'tourvisor:' + offer.country && offer.priceBasis === 'two_adults' && offer.currency === 'KGS' &&
           Number.isFinite(offer.price) && offer.price > 0 && Number.isInteger(offer.nights) && offer.nights > 0 &&
           typeof offer.country === 'string' && !!offer.country.trim() &&
           typeof offer.hotel === 'string' && !!offer.hotel.trim() &&
@@ -908,6 +942,7 @@
       updateLiveOptions();
       pendingCountry = pendingMeal = null;
       if (country.value) pendingResort = null;
+      scheduleLiveExpiry();
       render(true);
     }
     let dateRefreshTimer;
@@ -919,6 +954,7 @@
       setTimeout(() => {
         if (liveOffers !== undefined) {
           updateLiveOptions();
+          scheduleLiveExpiry();
           render(true);
         }
         watchBishkekDate();
@@ -928,8 +964,13 @@
     const refreshIfDue = () => refreshLive();
     refreshIfDue();
     window.setInterval(refreshIfDue, refreshInterval);
-    document.addEventListener('visibilitychange', refreshIfDue);
-    window.addEventListener('pageshow', refreshIfDue);
+    const reactivateLive = () => {
+      if (document.hidden) return;
+      if (Date.now() >= nextExpiry) expireLiveIfDue();
+      refreshIfDue();
+    };
+    document.addEventListener('visibilitychange', reactivateLive);
+    window.addEventListener('pageshow', reactivateLive);
   }
   function render(keep = false) {
     if (!keep) size = 5;
