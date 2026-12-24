@@ -5,7 +5,6 @@
   if (!root) return;
 
   const catalog = '/goryashchie-tury/';
-  const feed = 'https://ohayo.stride.kg/data/tourvisor.json';
   const params = new URLSearchParams(location.search);
   const ids = params.getAll('id');
   const id = ids.length === 1 && /^tourvisor-[0-9a-f]{24}$/.test(ids[0]) ? ids[0] : '';
@@ -28,12 +27,17 @@
   const recipient = new URL(send.href);
   const image = find('[data-tour-image]');
   const caption = find('[data-tour-image-caption]');
+  const photoDialog = find('[data-tour-photo-dialog]');
+  const largeImage = find('[data-tour-large-image]');
+  const imageOpen = find('[data-tour-image-open]');
+  imageOpen.onclick = () => {
+    largeImage.src = image.currentSrc;
+    largeImage.alt = image.alt;
+    photoDialog.showModal();
+  };
   const destinations = new Map([...find('[data-tour-destinations]').content.children]
     .map((element) => [element.dataset.country, element.dataset.image]));
   const money = new Intl.NumberFormat('ru-KG');
-  const checkedAt = new Intl.DateTimeFormat('ru-KG', {
-    dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bishkek',
-  });
   let expires;
   let expiryTimer;
 
@@ -43,6 +47,9 @@
     if (modal.open) modal.close();
     content.hidden = true;
     title.textContent = 'Детали тура';
+    find('[data-tour-place]').hidden = true;
+    find('[data-tour-category]').hidden = true;
+    if (photoDialog.open) photoDialog.close();
     document.title = 'Детали тура из Бишкека | SkyTicket';
     status.textContent = message;
     retry.hidden = !canRetry;
@@ -88,7 +95,7 @@
     return {
       hotel: hotelTitle(hotel), country: text('country'), destination: text('destination'), program: text('program'),
       stars, nights: offer.nights, transit, departure: offer.departureDate, flight: tourvisorFlightName(offer.flight),
-      room: text('room'), meal: text('meal'), operator: text('operator'), price: offer.price, observed, expiresAt,
+      room: text('room'), meal: text('meal'), operator: text('operator'), price: offer.price, expiresAt,
       image: tourvisorPhoto(offer.image), hotelRating: text('hotelRating'), hotelDescription: text('hotelDescription'),
     };
   }
@@ -113,10 +120,13 @@
     if (destination) alternatives.push([destination, 'Иллюстрация направления', '']);
     alternatives.push(['/assets/wing.webp', 'Иллюстрация поездки', '']);
     image.hidden = false;
+    imageOpen.hidden = true;
+    image.onload = () => { imageOpen.hidden = false; };
     const next = () => {
       if (!alternatives.length) {
         image.hidden = true;
         caption.textContent = '';
+        imageOpen.hidden = true;
         return;
       }
       const [src, label, alt] = alternatives.shift();
@@ -136,13 +146,21 @@
     const tripDate = displayDate(offer.departure, true);
     const place = [...new Set([offer.country, offer.destination].filter(Boolean))].join(' · ');
     title.textContent = offer.hotel;
+    const location = find('[data-tour-place]');
+    location.querySelector('span').textContent = place;
+    location.hidden = !place;
+    find('[data-tour-departure]').textContent = tripDate;
+    find('[data-tour-duration]').textContent = duration;
     document.title = offer.hotel + ' — тур из Бишкека | SkyTicket';
     find('[data-tour-price]').textContent = price;
-    find('[data-tour-observed]').textContent = 'Цена найдена ' + checkedAt.format(offer.observed) + ' по Бишкеку.';
     const starBadge = find('[data-tour-stars]');
     starBadge.hidden = !offer.stars;
     starBadge.setAttribute('aria-label', 'Категория отеля — ' + offer.stars);
     starBadge.textContent = '★'.repeat(offer.stars);
+    const rating = find('[data-tour-rating]');
+    rating.hidden = !offer.hotelRating;
+    rating.textContent = offer.hotelRating ? 'Рейтинг отеля ' + offer.hotelRating : '';
+    find('[data-tour-category]').hidden = !offer.stars && !offer.hotelRating;
     find('[data-tour-about]').hidden = !offer.hotelDescription;
     find('[data-tour-description]').textContent = offer.hotelDescription;
     const details = [
@@ -158,7 +176,7 @@
       ['Перелёт', offer.flight],
     ];
     facts.replaceChildren();
-    for (const [key, value] of [...details, ['Рейтинг отеля', offer.hotelRating]]) {
+    for (const [key, value] of details.slice(5)) {
       if (!value) continue;
       const row = document.createElement('div');
       for (const [tag, text] of [['dt', key], ['dd', value]]) {
@@ -168,6 +186,7 @@
       }
       facts.append(row);
     }
+    find('.tour-conditions').hidden = !facts.children.length;
     showImage(offer);
     quote.onclick = () => {
       if (!stillCurrent()) return expired();
@@ -200,7 +219,7 @@
     if (!id) return showState('Ссылка на тур неполная. Откройте предложение из каталога.');
     showState('Проверяем наличие предложения…');
     try {
-      const response = await fetch(feed, { cache: 'no-store', signal: AbortSignal.timeout(12_000) });
+      const response = await fetch(tourFeedURL(), { cache: 'no-store', signal: AbortSignal.timeout(12_000) });
       if (!response.ok) throw new Error('Tour catalog request failed');
       const result = await response.json();
       if (!Array.isArray(result.offers)) throw new Error('Tour catalog response is invalid');

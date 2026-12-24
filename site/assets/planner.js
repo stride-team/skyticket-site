@@ -744,7 +744,7 @@
       loading = true;
       lastAttempt = Date.now();
       try {
-        const response = await fetch('https://ohayo.stride.kg/data/tourvisor.json', {
+        const response = await fetch(tourFeedURL(), {
           cache: 'no-store',
           signal: AbortSignal.timeout(8000),
         });

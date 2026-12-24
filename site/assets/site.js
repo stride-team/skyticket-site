@@ -168,10 +168,13 @@ function displayRange({ start, end }, year = false) {
   return displayDate(start, year) + (end ? ' – ' + displayDate(end, year) : '');
 }
 
+const tourFeedOrigin = () => document.querySelector('meta[name="tour-feed-origin"]').content;
+const tourFeedURL = () => tourFeedOrigin() + '/data/tourvisor.json';
+
 function tourvisorPhoto(value) {
-  return typeof value === 'string' && value === value.trim() &&
-    /^https:\/\/ohayo\.stride\.kg\/data\/tourvisor-images\/[a-f0-9]{64}\.jpg$/.test(value)
-    ? value : '';
+  const prefix = tourFeedOrigin() + '/data/tourvisor-images/';
+  return typeof value === 'string' && value === value.trim() && value.startsWith(prefix) &&
+    /^[a-f0-9]{64}\.jpg$/.test(value.slice(prefix.length)) ? value : '';
 }
 
 function tourvisorFlightName(type) {
