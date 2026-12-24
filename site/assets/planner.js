@@ -220,10 +220,13 @@
   }
   let plan = readPlan(current);
   let liveResorts = new Map();
+  const resortKey = (name) => clean(name).toLowerCase();
+  const sameResort = (a, b) => resortKey(a) === resortKey(b);
   function updateResorts(selected = resort.value) {
     if (hot) {
       const selectedCountry = country.value;
       const names = [...(liveResorts.get(selectedCountry) || [])].sort((a, b) => a.localeCompare(b, 'ru'));
+      const currentName = names.find((name) => selected && sameResort(name, selected));
       resort.disabled = !selectedCountry;
       resort.options[0].textContent = selectedCountry ? 'Все курорты' : 'Сначала выберите страну';
       resort.replaceChildren(resort.options[0]);
@@ -233,10 +236,10 @@
         group.append(...names.map((name) => new Option(name, name)));
         resort.append(group);
       }
-      if (selectedCountry && selected && !names.includes(selected)) {
+      if (selectedCountry && selected && !currentName) {
         resort.add(new Option(selected + ' — нет актуальных туров', selected));
       }
-      setSelect(resort, selected);
+      setSelect(resort, currentName || selected);
       return;
     }
     for (const group of all(resort, 'optgroup')) {
@@ -282,6 +285,7 @@
     if (page > 1) query.set('page', page);
     return link(location.pathname, query);
   }
+  const budgetLimit = () => budget.validity.valid ? Number(budget.value) : 0;
   function params() {
     const p = new URLSearchParams();
     const data = {
@@ -291,7 +295,7 @@
       q: clean(q.value),
       meal: meal.value || pendingMeal,
       flight: flight.value,
-      budget: budget.validity.valid ? budget.value : '',
+      budget: budgetLimit(),
       order: order.value,
       hotel: chosen,
       from: plan.from,
@@ -386,7 +390,7 @@
   function editNights() {
     dialog(
       'Количество ночей',
-      `<div class="pl-pair"><label>От<input name="low" min="1" max="365" type="number" inputmode="numeric" required></label><label>До<input name="high" min="1" max="365" type="number" inputmode="numeric" required></label></div>
+      `${hot ? '<p>Укажите общую длительность тура, включая ночи в дороге.</p>' : ''}<div class="pl-pair"><label>От<input name="low" min="1" max="365" type="number" inputmode="numeric" required></label><label>До<input name="high" min="1" max="365" type="number" inputmode="numeric" required></label></div>
  <div class="pl-presets">${[3, 5, 7, 10, 14, 21].map((n) => '<button type="button" data-length="' + n + '">' + nights(n, n) + '</button>').join('')}</div>${applyButton}`,
       () => {
         plan.min = +low.value;
@@ -452,7 +456,7 @@
       offerDuration(offer),
       '2 взрослых',
       offer.room,
-      offer.meal,
+      tourvisorMealName(offer),
       'Цена в каталоге — ' + livePrice(offer),
     ].filter(Boolean).join('\n') : summary(names);
     const text =
@@ -549,27 +553,33 @@
   function active() {
     chipBox.replaceChildren();
     if (chosen) chip(skyTicketHotels.find((h) => h.id === chosen).name, () => (chosen = ''));
-    for (const f of [resort, q, meal, flight, budget])
-      if (f.value) chip(f === budget ? 'до ' + f.value + ' сом' : f.value, () => (f.value = ''));
+    if (pendingResort && !resort.value) chip(pendingResort, () => (pendingResort = null));
+    for (const f of [resort, q, meal, flight])
+      if (f.value) chip(f.value, () => (f.value = ''));
+    if (budgetLimit()) chip('до ' + budgetLimit() + ' сом', () => (budget.value = ''));
     for (const box of all(side, 'input:checked'))
       chip(box.value + (box.name === 'stars' ? ' ★' : ''), () => (box.checked = false));
   }
   const live = get('[data-live-tours]');
   const money = new Intl.NumberFormat('ru-KG');
   const livePrice = (offer) => money.format(offer.price) + ' сом';
-  const mealNames = {
-    BB: 'Завтраки', HB: 'Завтрак и ужин', FB: 'Трёхразовое питание',
-    AI: 'Всё включено', UAI: 'Ультра всё включено', RO: 'Без питания', OB: 'Без питания',
-  };
-  const mealName = (offer) => mealNames[offer.meal?.match(/^[A-Z]+(?=\s*-|$)/)?.[0]] || offer.meal || '';
-  const resortNames = (offer) => (offer.destination || '').split(',').map((name) => name.trim())
-    .filter((name) => name && !/^(?:\d|до моря)/i.test(name));
-  const hotelStars = (offer) => Number(offer.hotel.match(/\s([1-5])\s*[*★]$/)?.[1] || 0);
+  function resortNames(offer) {
+    const candidates = Array.isArray(offer.resorts) ? offer.resorts : (offer.destination || '').split(',');
+    const names = new Map();
+    for (const value of candidates) {
+      if (typeof value !== 'string') continue;
+      const name = clean(value);
+      const key = resortKey(name);
+      if (!key || sameResort(name, offer.country) || /^(?:\d|до моря)/i.test(name) || names.has(key)) continue;
+      names.set(key, name);
+    }
+    return [...names.values()];
+  }
   const validLive = (offer, now, first) =>
     offer.departureDate > first && Date.parse(offer.expiresAt) > now && Date.parse(offer.observedAt) <= now;
   const liveOrders = {
     date: (a, b) => a.departureDate.localeCompare(b.departureDate),
-    stars: (a, b) => hotelStars(b) - hotelStars(a),
+    stars: (a, b) => tourvisorHotelStars(b) - tourvisorHotelStars(a),
     az: (a, b) => a.hotel.localeCompare(b.hotel, 'ru'),
     country: (a, b) => a.country.localeCompare(b.country, 'ru'),
   };
@@ -608,7 +618,7 @@
     const links = all(card, '[data-view]');
     const place = [offer.country, offer.destination].filter(Boolean).join(' · ');
     const stars = one(card, '.stay-stars');
-    const category = hotelStars(offer);
+    const category = tourvisorHotelStars(offer);
     stars.textContent = '★'.repeat(category);
     stars.setAttribute('aria-label', category + ' звёзд');
     stars.hidden = !category;
@@ -618,7 +628,7 @@
     one(card, '[data-flight]').textContent = 'Из Бишкека' + (flightName ? ' · ' + flightName.toLowerCase() + ' рейс' : '');
     one(card, '[data-stay]').textContent = displayDate(offer.departureDate, true) + ' · ' + offerDuration(offer);
     const details = one(card, '[data-card-details]');
-    details.textContent = [offer.room, mealName(offer)].filter(Boolean).join(' · ');
+    details.textContent = [offer.room, tourvisorMealName(offer)].filter(Boolean).join(' · ');
     details.hidden = !details.textContent;
     one(card, '[data-live-price]').textContent = livePrice(offer);
     one(card, '[data-inquire]').onclick = () => window.quoteTour([offer.hotel + ' · ' + place], offer);
@@ -739,6 +749,8 @@
     const first = today();
     const query = cityKey(q.value);
     const stars = ticked('stars');
+    const maxPrice = budgetLimit();
+    const requestedResort = resort.value || pendingResort;
     const available = (liveOffers || []).filter((offer) => validLive(offer, now, first));
     const isBishkekPair = cityKey(origin.value) === cityKey('Бишкек') && plan.adults === 2 && !plan.kids;
     const coverage = one(live, '[data-live-coverage]');
@@ -754,13 +766,12 @@
       if ((plan.from && offer.departureDate < plan.from) ||
           (plan.to && offer.departureDate > plan.to) || offer.nights < plan.min || offer.nights > plan.max) return false;
       if (country.value && offer.country !== country.value) return false;
-      const requestedResort = resort.value || pendingResort;
-      if (requestedResort && !resortNames(offer).includes(requestedResort)) return false;
+      if (requestedResort && !resortNames(offer).some((name) => sameResort(name, requestedResort))) return false;
       if (query && !cityKey(offer.hotel).includes(query)) return false;
-      if (budget.value && offer.price > +budget.value) return false;
-      if (meal.value && mealName(offer) !== meal.value) return false;
+      if (maxPrice && offer.price > maxPrice) return false;
+      if (meal.value && tourvisorMealName(offer) !== meal.value) return false;
       if (flight.value && tourvisorFlightName(offer.flight) !== flight.value) return false;
-      if (stars.length && !stars.includes(String(hotelStars(offer)))) return false;
+      if (stars.length && !stars.includes(String(tourvisorHotelStars(offer)))) return false;
       if (chosen) {
         const hotel = skyTicketHotels.find((h) => h.id === chosen);
         if (!hotel || hotel.country !== offer.country ||
@@ -820,7 +831,7 @@
         select.value = selected;
       };
       refreshSelect(country, fresh.map((offer) => offer.country), country.value || pendingCountry || '');
-      refreshSelect(meal, fresh.map(mealName), meal.value || pendingMeal || '');
+      refreshSelect(meal, fresh.map(tourvisorMealName), meal.value || pendingMeal || '');
       refreshSelect(flight, fresh.map((offer) => tourvisorFlightName(offer.flight)), flight.value);
       const selected = resort.value || pendingResort;
       liveResorts = new Map();
@@ -863,18 +874,9 @@
         loading = false;
       }
       updateLiveOptions();
-      if (pendingCountry || pendingResort || pendingMeal) {
-        if (pendingCountry) setSelect(country, pendingCountry);
-        if (pendingResort) setSelect(resort, pendingResort);
-        if (pendingMeal) setSelect(meal, pendingMeal);
-        pendingCountry = pendingMeal = null;
-        if (country.value) pendingResort = null;
-        updateResorts();
-        render(true);
-      } else {
-        updateResorts();
-        renderLive(true);
-      }
+      pendingCountry = pendingMeal = null;
+      if (country.value) pendingResort = null;
+      render(true);
     }
     let dateRefreshTimer;
     queueDateRefresh = () => {

@@ -183,6 +183,27 @@ function tourvisorFlightName(type) {
   return type === 'charter' ? 'Чартерный' : type === 'regular' ? 'Регулярный' : '';
 }
 
+const tourvisorMealLabels = new Map(Object.entries({
+  'Без питания': ['ro', 'ob', 'без питания', 'ro - без питания', 'ob - без питания'],
+  'Завтраки': ['bb', 'завтрак', 'завтраки', 'только завтрак', 'bb - только завтрак'],
+  'Завтрак и ужин': ['hb', 'завтрак, ужин', 'завтрак и ужин', 'hb - завтрак, ужин', 'hb - завтрак и ужин'],
+  'Трёхразовое питание': ['fb', 'полный пансион', 'трехразовое питание', 'fb - полный пансион'],
+  'Всё включено': ['ai', 'все включено', 'ai - все включено'],
+  'Ультра всё включено': ['uai', 'ультра все включено', 'uai - ультра все включено'],
+}).flatMap(([label, aliases]) => aliases.map((value) => [value, label])));
+
+function tourvisorHotelStars(offer) {
+  if (Number.isInteger(offer.hotelStars) && offer.hotelStars >= 1 && offer.hotelStars <= 5) return offer.hotelStars;
+  return Number(clean(offer.hotel).match(/\s([1-5])\s*[*★]$/)?.[1] || 0);
+}
+
+function tourvisorMealName(offer) {
+  const supplied = typeof offer.mealPlan === 'string' ? clean(offer.mealPlan) : '';
+  if (supplied) return supplied;
+  const raw = typeof offer.meal === 'string' ? clean(offer.meal) : '';
+  return tourvisorMealLabels.get(raw.toLowerCase().replaceAll('ё', 'е')) || raw;
+}
+
 const cityKey = (text) =>
   text
     .normalize('NFKC')

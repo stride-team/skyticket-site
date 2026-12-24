@@ -91,11 +91,11 @@
     const transit = Number.isInteger(offer.transitNights) &&
       offer.transitNights > 0 && offer.transitNights < offer.nights ? offer.transitNights : 0;
     const hotel = text('hotel');
-    const stars = Number(hotel.match(/\s([1-5])\s*[*★]$/)?.[1] || 0);
+    const stars = tourvisorHotelStars(offer);
     return {
       hotel: hotelTitle(hotel), country: text('country'), destination: text('destination'), program: text('program'),
       stars, nights: offer.nights, transit, departure: offer.departureDate, flight: tourvisorFlightName(offer.flight),
-      room: text('room'), meal: text('meal'), operator: text('operator'), price: offer.price, expiresAt,
+      room: text('room'), meal: tourvisorMealName(offer), operator: text('operator'), price: offer.price, expiresAt,
       image: tourvisorPhoto(offer.image), hotelRating: text('hotelRating'), hotelDescription: text('hotelDescription'),
     };
   }
