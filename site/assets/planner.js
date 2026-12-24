@@ -201,16 +201,16 @@
       to = params.get('to');
     const days = hot && [3, 7, 14].includes(+params.get('days')) ? +params.get('days') : 0;
     if (!valid(from) || from < first || days) {
-      from = hot ? first : '';
-      to = hot ? shift(first, (days || 7) - 1) : '';
+      from = days ? first : '';
+      to = days ? shift(first, days - 1) : '';
     }
     if (!valid(to) || to < from || !from) to = from;
-    const min = between(params.get('min'), 1, 365, 6);
+    const min = between(params.get('min'), 1, 365, hot ? 1 : 6);
     return {
       from,
       to,
       min,
-      max: between(params.get('max'), min, 365, Math.max(min, 14)),
+      max: between(params.get('max'), min, 365, Math.max(min, hot ? 365 : 14)),
       adults: between(params.get('adults'), 1, 99, 2),
       kids: between(params.get('kids'), 0, 99, 0),
       ages: '',
@@ -242,14 +242,16 @@
   }
   hydrate();
   let pendingCountry = hot && !country.value ? current.get('country') : null;
+  let pendingResort = hot && !resort.value ? current.get('resort') : null;
+  let pendingMeal = hot && !meal.value ? current.get('meal') : null;
   function params() {
     const p = new URLSearchParams();
     const data = {
       origin: clean(origin.value) || 'Бишкек',
       country: country.value || pendingCountry,
-      resort: resort.value,
+      resort: resort.value || pendingResort,
       q: clean(q.value),
-      meal: meal.value,
+      meal: meal.value || pendingMeal,
       flight: flight.value,
       budget: budget.validity.valid ? budget.value : '',
       order: order.value,
@@ -261,7 +263,7 @@
       adults: plan.adults,
       kids: plan.kids,
     };
-    const defaults = { min: 6, max: 14, adults: 2, kids: 0, origin: 'Бишкек' };
+    const defaults = { min: hot ? 1 : 6, max: hot ? 365 : 14, adults: 2, kids: 0, origin: 'Бишкек' };
     for (const [key, v] of Object.entries(data)) if (v && v !== defaults[key]) p.set(key, v);
     for (const k of ['stars', 'feature']) for (const v of ticked(k)) p.append(k, v);
     return p;
@@ -277,7 +279,8 @@
         : '',
       'Вылет — ' + (clean(origin.value) || 'Бишкек'),
       !names.length && [country.value, resort.value, clean(q.value)].filter(Boolean).join(', '),
-      (from ? 'Дата вылета — ' + period(from, to, true) : 'Даты вылета гибкие') + ', ' + nights(min, max),
+      (from ? 'Дата вылета — ' + period(from, to, true) : 'Даты вылета гибкие') +
+        (hot && min === 1 && max === 365 ? '' : ', ' + nights(min, max)),
       party(plan) + (plan.kids && ages ? ' (возраст детей — ' + ages + ')' : ''),
       flight.value ? 'Перелёт — ' + flight.value : '',
       wants.filter(Boolean).length ? 'Пожелания — ' + wants.filter(Boolean).join(', ') : '',
@@ -306,7 +309,7 @@
       `<p>Укажите один день или период, когда можете вылететь.</p>
   <div class="pl-pair"><label>С<input required name="from" type="date"></label><label>По<input type="date" name="to"></label></div>
   <div class="pl-presets"><button type="button" data-week="0">Сегодня</button><button type="button" data-week="1">Завтра</button><button type="button" data-week="7">Ближайшие 7 дней</button></div>
-  <button type="button" class="link" data-flex>${hot ? 'Ближайшие 14 дней' : 'Даты гибкие'}</button>${applyButton}`,
+  <button type="button" class="link" data-flex>Даты гибкие</button>${applyButton}`,
       () => {
         Object.assign(plan, { from: f.value, to: t.value || f.value });
         render();
@@ -331,8 +334,8 @@
         }),
     );
     one(form, '[data-flex]').onclick = () => {
-      plan.from = hot ? today() : '';
-      plan.to = hot ? shift(today(), 13) : '';
+      plan.from = '';
+      plan.to = '';
       modal.close();
       render();
     };
@@ -503,13 +506,21 @@
   const live = get('[data-live-tours]');
   const money = new Intl.NumberFormat('ru-KG');
   const livePrice = (offer) => money.format(offer.price) + ' сом';
-  const liveMeals = {
-    'Завтраки': 'BB',
-    'Завтрак и ужин': 'HB',
-    'Трёхразовое питание': 'FB',
-    'Всё включено': 'AI',
-    'Ультра всё включено': 'UAI',
-    'Без питания': 'RO',
+  const mealNames = {
+    BB: 'Завтраки', HB: 'Завтрак и ужин', FB: 'Трёхразовое питание',
+    AI: 'Всё включено', UAI: 'Ультра всё включено', RO: 'Без питания', OB: 'Без питания',
+  };
+  const mealName = (offer) => mealNames[offer.meal?.match(/^[A-Z]+(?=\s*-|$)/)?.[0]] || offer.meal || '';
+  const resortNames = (offer) => (offer.destination || '').split(',').map((name) => name.trim())
+    .filter((name) => name && !/^(?:\d|до моря)/i.test(name));
+  const hotelStars = (offer) => Number(offer.hotel.match(/\s([1-5])\s*\*$/)?.[1] || 0);
+  const validLive = (offer, now, first) =>
+    offer.departureDate >= first && Date.parse(offer.expiresAt) > now && Date.parse(offer.observedAt) <= now;
+  const liveOrders = {
+    date: (a, b) => a.departureDate.localeCompare(b.departureDate),
+    stars: (a, b) => hotelStars(b) - hotelStars(a),
+    az: (a, b) => a.hotel.localeCompare(b.hotel, 'ru'),
+    country: (a, b) => a.country.localeCompare(b.country, 'ru'),
   };
   function offerDuration(offer) {
     const total = nights(offer.nights, offer.nights);
@@ -519,10 +530,10 @@
   }
   let liveOffers,
     liveFetchFailed = false,
-    liveSize = 5;
+    liveSize = 20;
   function renderLive(keep) {
     if (!live) return;
-    if (!keep) liveSize = 5;
+    if (!keep) liveSize = 20;
     const list = one(live, '[data-live-list]');
     const status = one(live, '[data-live-status]');
     const more = one(live, '[data-live-more]');
@@ -530,38 +541,33 @@
     const first = today();
     const query = cityKey(q.value);
     const stars = ticked('stars');
-    const features = ticked('feature');
     const matching = (liveOffers || []).filter((offer) => {
       if (cityKey(origin.value) !== cityKey('Бишкек') || plan.adults !== 2 || plan.kids) return false;
-      if (offer.departureDate < first || offer.departureDate < plan.from || offer.departureDate > plan.to ||
-          offer.nights < plan.min || offer.nights > plan.max || Date.parse(offer.expiresAt) <= now ||
-          Date.parse(offer.observedAt) > now) return false;
+      if (!validLive(offer, now, first) || (plan.from && offer.departureDate < plan.from) ||
+          (plan.to && offer.departureDate > plan.to) || offer.nights < plan.min || offer.nights > plan.max) return false;
       if (country.value && offer.country !== country.value) return false;
-      if (resort.value && !cityKey(offer.destination || '').includes(cityKey(resort.value))) return false;
+      if (resort.value && !resortNames(offer).includes(resort.value)) return false;
       if (query && !cityKey(offer.hotel).includes(query)) return false;
       if (budget.value && offer.price > +budget.value) return false;
-      if (meal.value) {
-        const code = (offer.meal || '').match(/^[A-Z]+/i)?.[0].toUpperCase();
-        if (code !== liveMeals[meal.value] && !(meal.value === 'Без питания' && code === 'OB')) return false;
-      }
+      if (meal.value && mealName(offer) !== meal.value) return false;
       if (flight.value === 'Чартерный' && offer.flight !== 'charter') return false;
-      if (flight.value === 'Регулярный' && offer.flight !== 'regular') return false;
-      if (['Только прямой', 'С пересадкой'].includes(flight.value)) return false;
-      if (chosen || stars.length || features.length) {
-        const hotel = skyTicketHotels.find((h) => h.country === offer.country &&
-          cityKey(h.name) === cityKey(offer.hotel.replace(/\s+\d\s*\*$/, '')));
-        const category = hotel ? String(hotel.stars) : offer.hotel.match(/\s(\d)\s*\*$/)?.[1];
-        if (chosen && hotel?.id !== chosen) return false;
-        if (stars.length && !stars.includes(category)) return false;
-        if (!features.every((feature) => hotel?.features.includes(feature))) return false;
+      if (stars.length && !stars.includes(String(hotelStars(offer)))) return false;
+      if (chosen) {
+        const hotel = skyTicketHotels.find((h) => h.id === chosen);
+        if (!hotel || hotel.country !== offer.country ||
+            cityKey(hotel.name) !== cityKey(offer.hotel.replace(/\s+\d\s*\*$/, ''))) return false;
       }
       return true;
-    }).sort((a, b) => a.price - b.price || a.departureDate.localeCompare(b.departureDate));
+    }).sort((a, b) => (liveOrders[order.value]?.(a, b) || 0) || a.price - b.price || liveOrders.date(a, b));
+    get('[data-total]').textContent = liveOffers === undefined ? 'Туры с ценами' :
+      matching.length + ' ' + { one: 'тур', few: 'тура', many: 'туров' }[plural.select(matching.length)];
     list.replaceChildren();
     list.hidden = !matching.length;
     more.hidden = matching.length <= liveSize;
     status.hidden = !!matching.length;
     status.textContent = liveOffers === undefined ? 'Загружаем предложения…' :
+      plan.adults !== 2 || plan.kids || cityKey(origin.value) !== cityKey('Бишкек') ?
+        'В каталоге есть цены для двух взрослых с вылетом из Бишкека. Для других вариантов напишите менеджеру.' :
       liveFetchFailed ? 'Цены сейчас недоступны. Напишите менеджеру, чтобы проверить варианты.' :
       'В каталоге нет цен по выбранным параметрам. Менеджер поможет подобрать варианты.';
     for (const offer of matching.slice(0, liveSize)) {
@@ -586,7 +592,7 @@
   }
   if (live) {
     one(live, '[data-live-more]').onclick = () => {
-      liveSize += 5;
+      liveSize += 20;
       renderLive(true);
     };
     const refreshInterval = 5 * 60 * 1000;
@@ -615,13 +621,35 @@
         );
         const now = Date.now();
         const first = today();
-        const countries = new Set(liveOffers
-          .filter((offer) => offer.departureDate >= first && Date.parse(offer.expiresAt) > now &&
-            Date.parse(offer.observedAt) <= now)
-          .map((offer) => offer.country));
-        const existing = new Set(Array.from(country.options, (option) => option.value));
-        for (const name of [...countries].sort((a, b) => a.localeCompare(b, 'ru'))) {
-          if (!existing.has(name)) country.add(new Option(name, name));
+        const fresh = liveOffers.filter((offer) => validLive(offer, now, first));
+        const addOptions = (select, values) => {
+          const existing = new Set([...select.options].map((option) => option.value));
+          for (const name of [...new Set(values)].sort((a, b) => a.localeCompare(b, 'ru'))) {
+            if (name && !existing.has(name)) select.add(new Option(name, name));
+          }
+        };
+        addOptions(country, fresh.map((offer) => offer.country));
+        addOptions(meal, fresh.map(mealName));
+        const regions = new Map([...resort.querySelectorAll('optgroup')].map((group) => [group.label, group]));
+        for (const offer of fresh) {
+          if (!regions.has(offer.country)) {
+            const group = document.createElement('optgroup');
+            group.label = offer.country;
+            resort.append(group);
+            regions.set(offer.country, group);
+          }
+        }
+        const byCountry = new Map();
+        for (const offer of fresh) {
+          if (!byCountry.has(offer.country)) byCountry.set(offer.country, new Set());
+          for (const name of resortNames(offer)) byCountry.get(offer.country).add(name);
+        }
+        for (const [name, values] of byCountry) {
+          const group = regions.get(name);
+          const existing = new Set([...group.children].map((option) => option.value));
+          for (const value of [...values].sort((a, b) => a.localeCompare(b, 'ru'))) {
+            if (!existing.has(value)) group.append(new Option(value, value));
+          }
         }
         liveFetchFailed = false;
       } catch {
@@ -630,12 +658,15 @@
       } finally {
         loading = false;
       }
-      if (pendingCountry) {
-        setSelect(country, pendingCountry);
-        pendingCountry = null;
+      if (pendingCountry || pendingResort || pendingMeal) {
+        if (pendingCountry) setSelect(country, pendingCountry);
+        if (pendingResort) setSelect(resort, pendingResort);
+        if (pendingMeal) setSelect(meal, pendingMeal);
+        pendingCountry = pendingResort = pendingMeal = null;
         updateResorts();
         render(true);
       } else {
+        updateResorts();
         renderLive(true);
       }
     }
@@ -650,7 +681,7 @@
     const dates = from ? period(from, to) : 'Даты гибкие';
     const duration = nights(min, max);
     button('dates').textContent = dates;
-    button('nights').textContent = lengths(min, max);
+    button('nights').textContent = hot && min === 1 && max === 365 ? 'Любое' : lengths(min, max);
     button('guests').textContent = party(plan);
     $all('[data-days]').forEach((b) =>
       b.setAttribute('aria-pressed', String(from === today() && to === shift(today(), +b.dataset.days - 1))),
@@ -662,6 +693,14 @@
     swap.delete('from');
     swap.delete('to');
     get('[data-swap]').href = link(hot ? '/podbor-tura/' : '/goryashchie-tury/', swap);
+    if (hot) {
+      get('.pl-none').hidden = true;
+      get('.pl-next').hidden = true;
+      list.hidden = true;
+      active();
+      renderLive(keep);
+      return;
+    }
     const features = ticked('feature'),
       stars = ticked('stars');
     if (meal.value.includes('всё включено') || meal.value === 'Всё включено') features.push('Всё включено');
@@ -722,6 +761,14 @@
         for (const f of [resort, q, flight, meal, budget, order]) f.value = '';
         for (const box of all(side, 'input:checked')) box.checked = false;
         chosen = '';
+        if (hot) {
+          pendingCountry = pendingResort = pendingMeal = null;
+          country.value = '';
+          origin.value = 'Бишкек';
+          origin.setCustomValidity('');
+          plan = readPlan(new URLSearchParams());
+          updateResorts();
+        }
         render();
       }),
   );
@@ -742,7 +789,7 @@
       }),
   );
   country.onchange = () => {
-    pendingCountry = null;
+    pendingCountry = pendingResort = null;
     chosen = '';
     resort.value = '';
     updateResorts();
@@ -759,6 +806,8 @@
   };
   order.onchange = () => render();
   side.oninput = (e) => {
+    if (e.target === resort) pendingResort = null;
+    if (e.target === meal) pendingMeal = null;
     if (e.target === resort || e.target === q) chosen = '';
     render();
   };
