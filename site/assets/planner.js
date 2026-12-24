@@ -241,11 +241,12 @@
     chosen = skyTicketHotels.find((h) => h.id === current.get('hotel'))?.id || '';
   }
   hydrate();
+  let pendingCountry = hot && !country.value ? current.get('country') : null;
   function params() {
     const p = new URLSearchParams();
     const data = {
       origin: clean(origin.value) || 'Бишкек',
-      country: country.value,
+      country: country.value || pendingCountry,
       resort: resort.value,
       q: clean(q.value),
       meal: meal.value,
@@ -597,16 +598,33 @@
         liveOffers = offers.filter((offer) =>
           typeof offer?.sourceId === 'string' && offer.sourceId.startsWith('tourvisor:') && offer.priceBasis === 'two_adults' && offer.currency === 'KGS' &&
           Number.isFinite(offer.price) && offer.price > 0 && Number.isInteger(offer.nights) && offer.nights > 0 &&
-          typeof offer.country === 'string' && typeof offer.hotel === 'string' && !!offer.hotel.trim() &&
+          typeof offer.country === 'string' && !!offer.country.trim() &&
+          typeof offer.hotel === 'string' && !!offer.hotel.trim() &&
           ['destination', 'room', 'meal'].every((field) => offer[field] == null || typeof offer[field] === 'string') &&
           valid(offer.departureDate) &&
           Number.isFinite(Date.parse(offer.observedAt)) && Number.isFinite(Date.parse(offer.expiresAt))
         );
-        renderLive();
+        const now = Date.now();
+        const first = today();
+        const countries = new Set(liveOffers
+          .filter((offer) => offer.departureDate >= first && Date.parse(offer.expiresAt) > now &&
+            Date.parse(offer.observedAt) <= now)
+          .map((offer) => offer.country));
+        const existing = new Set(Array.from(country.options, (option) => option.value));
+        for (const name of [...countries].sort((a, b) => a.localeCompare(b, 'ru'))) {
+          if (!existing.has(name)) country.add(new Option(name, name));
+        }
+        if (pendingCountry) {
+          setSelect(country, pendingCountry);
+          pendingCountry = null;
+          updateResorts();
+        }
+        render(true);
       })
       .catch(() => {
         liveOffers = null;
-        renderLive();
+        pendingCountry = null;
+        render(true);
       });
   }
   function render(keep = false) {
@@ -707,6 +725,7 @@
       }),
   );
   country.onchange = () => {
+    pendingCountry = null;
     chosen = '';
     resort.value = '';
     updateResorts();
