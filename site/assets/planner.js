@@ -621,8 +621,6 @@
     }
     return [...groups.values()];
   }
-  const variantLabel = (count) =>
-    money.format(count) + ' ' + { one: 'вариант', few: 'варианта', many: 'вариантов' }[plural.select(count)];
   const offerLabel = (count) =>
     money.format(count) + ' ' + { one: 'тур', few: 'тура', many: 'туров' }[plural.select(count)];
   const hotelLabel = (count) =>
@@ -639,61 +637,9 @@
     });
   }
 
-  function liveVariants(alternatives, selectedId, expanded) {
-    const panel = document.createElement('details');
-    panel.className = 'pl-variants';
-    const heading = document.createElement('summary');
-    const label = document.createElement('span');
-    label.textContent = 'Ещё ' + variantLabel(alternatives.length);
-    heading.append(label);
-    const rows = document.createElement('ul');
-    const more = document.createElement('button');
-    more.className = 'link pl-variant-more';
-    more.type = 'button';
-    let shown = 0;
-    function appendOffers() {
-      const end = Math.min(shown + 10, alternatives.length);
-      for (const offer of alternatives.slice(shown, end)) {
-        const row = document.createElement('li');
-        const meta = document.createElement('div');
-        const date = document.createElement('strong');
-        date.textContent = displayDate(offer.departureDate, true) + ' · ' + offerDuration(offer);
-        const description = document.createElement('span');
-        description.textContent = [offer.room, tourvisorMealName(offer), tourvisorFlightName(offer.flight)].filter(Boolean).join(' · ');
-        meta.append(date, description);
-        const link = document.createElement('a');
-        link.className = 'pl-variant-link link';
-        link.href = tourURL(offer, true);
-        link.textContent = livePrice(offer);
-        link.setAttribute('aria-label', 'Подробнее: ' + date.textContent + ', ' + link.textContent);
-        rememberOffer(link, offer);
-        row.append(meta, link);
-        rows.append(row);
-      }
-      shown = end;
-      more.hidden = shown >= alternatives.length;
-      more.textContent = 'Показать ещё (' + (alternatives.length - shown) + ')';
-    }
-    more.hidden = true;
-    more.onclick = () => {
-      const start = shown;
-      appendOffers();
-      rows.children[start]?.querySelector('a')?.focus({ preventScroll: true });
-    };
-    panel.append(heading, rows, more);
-    panel.addEventListener('toggle', () => {
-      if (panel.open && !shown) appendOffers();
-    });
-    if (expanded || (selectedId && alternatives.some((offer) => offer.id === selectedId))) {
-      panel.open = true;
-    }
-    return panel;
-  }
-
-  function liveTourCard({ offer, alternatives }, selectedId, expanded) {
+  function liveTourCard({ offer }) {
     const item = document.createElement('li');
     item.id = offer.id;
-    item.dataset.hotelKey = liveHotelKey(offer);
     const card = liveCard.content.firstElementChild.cloneNode(true);
     const photo = one(card, 'img');
     const media = one(card, '.stay-image');
@@ -750,7 +696,6 @@
     else setImage(fallback, 'Иллюстрация поездки');
     photo.hidden = false;
     item.append(card);
-    if (alternatives.length) item.append(liveVariants(alternatives, selectedId, expanded));
     return item;
   }
   function pageControls(count) {
@@ -866,9 +811,6 @@
     const total = get('[data-total]');
     total.textContent = liveOffers === undefined || (liveFetchFailed && !available.length) ? 'Туры с ценами' :
       'Найдено ' + hotelLabel(groups.length);
-    const expandedHotels = new Set(keep ? [...list.children]
-      .filter((item) => item.querySelector('.pl-variants[open]'))
-      .map((item) => item.dataset.hotelKey) : []);
     list.replaceChildren();
     list.hidden = !groups.length;
     const pages = Math.max(1, Math.ceil(groups.length / livePageSize));
@@ -899,7 +841,7 @@
       liveFetchFailed ? 'Цены сейчас недоступны. Напишите менеджеру, чтобы проверить варианты.' :
       'В каталоге нет цен по выбранным параметрам. Менеджер поможет подобрать варианты.';
     for (const group of groups.slice(offset, offset + livePageSize)) {
-      list.append(liveTourCard(group, tourToRestore, expandedHotels.has(liveHotelKey(group.offer))));
+      list.append(liveTourCard(group));
     }
     restoreTour(list, groups[restoredIndex]?.offer.id);
   }
