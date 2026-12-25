@@ -905,3 +905,86 @@
   min-width: 0;
   max-width: 100%;
 }
+
+
+/* Offer variants stay under a single hotel card; only ten rows render per click. */
+.pl-variants {
+  margin-top: 7px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  overflow: hidden;
+}
+.pl-variants summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 16px;
+  color: var(--blue);
+  background: var(--soft);
+  font-size: .9rem;
+  font-weight: 730;
+  cursor: pointer;
+  list-style: none;
+}
+.pl-variants summary::-webkit-details-marker {
+  display: none;
+}
+.pl-variants summary::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+  margin: 0 5px 4px 0;
+}
+.pl-variants[open] summary::after {
+  transform: rotate(225deg);
+  margin-bottom: -4px;
+}
+.pl-variants li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding: 11px 16px;
+  font-size: .88rem;
+}
+.pl-variants li > div {
+  display: grid;
+  gap: 4px;
+}
+.pl-variants li > div span {
+  color: var(--letter);
+  overflow-wrap: anywhere;
+}
+.pl-variant-link {
+  white-space: nowrap;
+  min-height: 44px;
+  align-items: center;
+  display: inline-flex;
+  justify-content: flex-end;
+}
+.pl-variant-link::after {
+  content: '›';
+  font-size: 1.3em;
+  margin-inline-start: 7px;
+}
+.pl-variant-more {
+  min-height: 44px;
+  margin: 0 16px;
+}
+@media (max-width: 480px) {
+  .pl-variants li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .pl-variant-link {
+    justify-content: flex-start;
+    width: fit-content;
+  }
+}

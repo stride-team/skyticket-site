@@ -597,13 +597,103 @@
   }
   const hotelTitle = (name) => name.replace(/\s+[1-5]\s*[*★]$/, '');
   const hotelKey = (name) => cityKey(hotelTitle(name));
+  // The feed's id identifies an individual offer, not a hotel. Group only within
+  // the same location and keep every matching date/room/board combination.
+  function liveHotelKey(offer) {
+    const country = cityKey(offer.country);
+    const providerId = typeof offer.hotelId === 'string' || typeof offer.hotelId === 'number'
+      ? String(offer.hotelId).trim() : '';
+    if (providerId && providerId !== '0') return JSON.stringify([country, 'id', providerId]);
+    const resorts = [...new Set(resortNames(offer).map(cityKey).filter(Boolean))].sort();
+    return JSON.stringify([country, 'name', hotelKey(offer.hotel), resorts]);
+  }
+  function groupLiveOffers(offers, order) {
+    const compare = (a, b) =>
+      (liveOrders[order]?.(a, b) || 0) || a.price - b.price || liveOrders.date(a, b) || a.id.localeCompare(b.id);
+    const groups = new Map();
+    const seen = new Set();
+    for (const offer of [...offers].sort(compare)) {
+      if (seen.has(offer.id)) continue;
+      seen.add(offer.id);
+      const key = liveHotelKey(offer);
+      if (groups.has(key)) groups.get(key).alternatives.push(offer);
+      else groups.set(key, { offer, alternatives: [] });
+    }
+    return [...groups.values()];
+  }
+  const variantLabel = (count) =>
+    money.format(count) + ' ' + { one: 'вариант', few: 'варианта', many: 'вариантов' }[plural.select(count)];
+  const offerLabel = (count) =>
+    money.format(count) + ' ' + { one: 'тур', few: 'тура', many: 'туров' }[plural.select(count)];
+  const hotelLabel = (count) =>
+    money.format(count) + ' ' + { one: 'отель', few: 'отеля', many: 'отелей' }[plural.select(count)];
   const liveCard = live && one(live, '[data-live-card]');
   const destinationImages = new Map(live ? [...one(live, '[data-live-destinations]').content.children]
     .map((item) => [item.dataset.country, item.dataset.image]) : []);
 
-  function liveTourCard(offer) {
+  function rememberOffer(link, offer) {
+    link.addEventListener('click', (event) => {
+      if (!event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+        history.replaceState({ ...history.state, liveTour: offer.id }, '');
+      }
+    });
+  }
+
+  function liveVariants(alternatives, selectedId, expanded) {
+    const panel = document.createElement('details');
+    panel.className = 'pl-variants';
+    const heading = document.createElement('summary');
+    const label = document.createElement('span');
+    label.textContent = 'Ещё ' + variantLabel(alternatives.length);
+    heading.append(label);
+    const rows = document.createElement('ul');
+    const more = document.createElement('button');
+    more.className = 'link pl-variant-more';
+    more.type = 'button';
+    let shown = 0;
+    function appendOffers() {
+      const end = Math.min(shown + 10, alternatives.length);
+      for (const offer of alternatives.slice(shown, end)) {
+        const row = document.createElement('li');
+        const meta = document.createElement('div');
+        const date = document.createElement('strong');
+        date.textContent = displayDate(offer.departureDate, true) + ' · ' + offerDuration(offer);
+        const description = document.createElement('span');
+        description.textContent = [offer.room, tourvisorMealName(offer), tourvisorFlightName(offer.flight)].filter(Boolean).join(' · ');
+        meta.append(date, description);
+        const link = document.createElement('a');
+        link.className = 'pl-variant-link link';
+        link.href = tourURL(offer, true);
+        link.textContent = livePrice(offer);
+        link.setAttribute('aria-label', 'Подробнее: ' + date.textContent + ', ' + link.textContent);
+        rememberOffer(link, offer);
+        row.append(meta, link);
+        rows.append(row);
+      }
+      shown = end;
+      more.hidden = shown >= alternatives.length;
+      more.textContent = 'Показать ещё (' + (alternatives.length - shown) + ')';
+    }
+    more.hidden = true;
+    more.onclick = () => {
+      const start = shown;
+      appendOffers();
+      rows.children[start]?.querySelector('a')?.focus({ preventScroll: true });
+    };
+    panel.append(heading, rows, more);
+    panel.addEventListener('toggle', () => {
+      if (panel.open && !shown) appendOffers();
+    });
+    if (expanded || (selectedId && alternatives.some((offer) => offer.id === selectedId))) {
+      panel.open = true;
+    }
+    return panel;
+  }
+
+  function liveTourCard({ offer, alternatives }, selectedId, expanded) {
     const item = document.createElement('li');
     item.id = offer.id;
+    item.dataset.hotelKey = liveHotelKey(offer);
     const card = liveCard.content.firstElementChild.cloneNode(true);
     const photo = one(card, 'img');
     const media = one(card, '.stay-image');
@@ -634,11 +724,7 @@
       const link = document.createElement('a');
       link.className = slot.className;
       link.href = tourURL(offer, true);
-      link.addEventListener('click', (event) => {
-        if (!event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-          history.replaceState({ ...history.state, liveTour: offer.id }, '');
-        }
-      });
+      rememberOffer(link, offer);
       if (slot.contains(photo)) link.setAttribute('aria-label', 'Подробнее о туре в ' + hotelTitle(offer.hotel));
       link.append(...slot.childNodes);
       slot.replaceWith(link);
@@ -664,6 +750,7 @@
     else setImage(fallback, 'Иллюстрация поездки');
     photo.hidden = false;
     item.append(card);
+    if (alternatives.length) item.append(liveVariants(alternatives, selectedId, expanded));
     return item;
   }
   function pageControls(count) {
@@ -717,9 +804,9 @@
     go(livePage + 1, 'Следующая страница', '›', true);
   }
 
-  function restoreTour(list) {
+  function restoreTour(list, representativeId) {
     if (!tourToRestore || liveOffers === undefined || (liveFetchFailed && !list.children.length)) return;
-    const card = Array.from(list.children).find((item) => item.id === tourToRestore);
+    const card = Array.from(list.children).find((item) => item.id === representativeId);
     tourToRestore = '';
     history.replaceState(null, '', pageURL(livePage));
     requestAnimationFrame(() => {
@@ -773,15 +860,23 @@
             hotelKey(hotel.name) !== hotelKey(offer.hotel)) return false;
       }
       return true;
-    }).sort((a, b) => (liveOrders[order.value]?.(a, b) || 0) || a.price - b.price || liveOrders.date(a, b) || a.id.localeCompare(b.id));
+    });
+    const groups = groupLiveOffers(matching, order.value);
+    const offerCount = groups.reduce((total, group) => total + 1 + group.alternatives.length, 0);
     const total = get('[data-total]');
-    const countLabel = (count) => count + ' ' + { one: 'тур', few: 'тура', many: 'туров' }[plural.select(count)];
-    const filtered = matching.length !== available.length;
     total.textContent = liveOffers === undefined || (liveFetchFailed && !available.length) ? 'Туры с ценами' :
-      filtered ? 'Найдено ' + countLabel(matching.length) + ' из ' + available.length : countLabel(available.length);
+      'Найдено ' + hotelLabel(groups.length);
+    const expandedHotels = new Set(keep ? [...list.children]
+      .filter((item) => item.querySelector('.pl-variants[open]'))
+      .map((item) => item.dataset.hotelKey) : []);
     list.replaceChildren();
-    list.hidden = !matching.length;
-    const pages = Math.max(1, Math.ceil(matching.length / livePageSize));
+    list.hidden = !groups.length;
+    const pages = Math.max(1, Math.ceil(groups.length / livePageSize));
+    // Returning from any offer goes to its hotel, even if the cheapest offer
+    // or the page number changed when the feed refreshed.
+    const restoredIndex = tourToRestore ? groups.findIndex(({ offer, alternatives }) =>
+      offer.id === tourToRestore || alternatives.some((item) => item.id === tourToRestore)) : -1;
+    if (restoredIndex >= 0) livePage = Math.floor(restoredIndex / livePageSize) + 1;
     if (liveOffers !== undefined && !(liveFetchFailed && !available.length)) livePage = Math.min(livePage, pages);
     const url = pageURL(livePage);
     if (url !== location.pathname + location.search) {
@@ -789,12 +884,12 @@
       else history.replaceState(null, '', url);
     }
     const offset = (livePage - 1) * livePageSize;
-    range.hidden = !matching.length;
-    range.textContent = matching.length
-      ? 'Показано ' + (offset + 1) + '–' + Math.min(offset + livePageSize, matching.length) +
-        ' из ' + matching.length : '';
+    range.hidden = !groups.length;
+    range.textContent = groups.length
+      ? 'Показано ' + money.format(offset + 1) + '–' + money.format(Math.min(offset + livePageSize, groups.length)) +
+        ' из ' + money.format(groups.length) + ' · ' + offerLabel(offerCount) : '';
     pageControls(pages);
-    status.hidden = !!matching.length;
+    status.hidden = !!groups.length;
     status.textContent = liveOffers === undefined ? 'Загружаем предложения…' :
       !isBishkekPair ?
         'В каталоге есть цены для двух взрослых с вылетом из Бишкека. Для других вариантов напишите менеджеру.' :
@@ -803,8 +898,10 @@
         'В каталоге нет данных для выбранного типа перелёта. Уберите фильтр или уточните рейс у менеджера.' :
       liveFetchFailed ? 'Цены сейчас недоступны. Напишите менеджеру, чтобы проверить варианты.' :
       'В каталоге нет цен по выбранным параметрам. Менеджер поможет подобрать варианты.';
-    for (const offer of matching.slice(offset, offset + livePageSize)) list.append(liveTourCard(offer));
-    restoreTour(list);
+    for (const group of groups.slice(offset, offset + livePageSize)) {
+      list.append(liveTourCard(group, tourToRestore, expandedHotels.has(liveHotelKey(group.offer))));
+    }
+    restoreTour(list, groups[restoredIndex]?.offer.id);
   }
   if (live) {
     window.addEventListener('popstate', () => {
