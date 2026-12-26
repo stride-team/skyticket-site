@@ -427,6 +427,16 @@
   get('[data-open=dates]').onclick = editDates;
   get('[data-open=nights]').onclick = editNights;
   get('[data-open=guests]').onclick = editGuests;
+  for (const row of $all('[data-adjust]')) {
+    row.onclick = () => {
+      modal.addEventListener('close', () => {
+        // A matching search removes the suggestion that opened the dialog.
+        if (row.hidden) get('[data-total]').focus({ preventScroll: true });
+      }, { once: true });
+      if (row.dataset.adjust === 'dates') editDates();
+      else editNights();
+    };
+  }
 
   function canSend() {
     if (!search.reportValidity()) return false;
@@ -652,33 +662,41 @@
   function liveChanges(groups, { from, to, min, max }) {
     const dates = new Set();
     const durations = new Set();
-    for (const { offer } of groups) {
+    function collect(offer) {
       if ((from && offer.departureDate < from) || (to && offer.departureDate > to)) {
         dates.add(offer.departureDate);
       }
       if (offer.nights < min || offer.nights > max) durations.add(offer.nights);
     }
+    // The linked lowest fare may be a different departure at the same hotel.
+    for (const { offer, alternatives } of groups) {
+      collect(offer);
+      alternatives.forEach(collect);
+    }
     const changes = [];
     if (dates.size) changes.push([
-      'Вылет', period(from, to, true), [...dates].sort().map((d) => displayDate(d, true)).join(' или '),
+      'dates', period(from, to, true), [...dates].sort().map((d) => displayDate(d, true)).join(' или '),
     ]);
     if (durations.size) changes.push([
-      'Длительность', nights(min, max),
+      'nights', nights(min, max),
       [...durations].sort((a, b) => a - b).map((n) => nights(n, n)).join(' или '),
     ]);
     return changes;
   }
   function renderLiveChanges(changes) {
     const notice = one(live, '[data-live-nearby]');
-    const rows = one(notice, '[data-live-changes]');
+    // Wrap between alternatives on small screens, keeping each date intact.
+    const format = (value) => value.split(/( или | – )/)
+      .map((part, index) => index % 2 ? part : part.replaceAll(' ', '\u00a0')).join('');
+    for (const row of all(notice, '[data-adjust]')) {
+      const change = changes.find(([field]) => field === row.dataset.adjust);
+      row.hidden = !change;
+      if (!change) continue;
+      const [, requested, available] = change;
+      one(row, '[data-requested]').textContent = format(requested);
+      one(row, '[data-available]').textContent = format(available);
+    }
     notice.hidden = !changes.length;
-    rows.replaceChildren(...changes.map(([label, before, after]) => {
-      const row = document.createElement('p');
-      const value = document.createElement('strong');
-      value.textContent = after;
-      row.append(label + ' ' + before + ' → ', value);
-      return row;
-    }));
   }
   const offerLabel = (count) =>
     money.format(count) + ' ' + { one: 'тур', few: 'тура', many: 'туров' }[plural.select(count)];

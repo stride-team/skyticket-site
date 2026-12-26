@@ -350,12 +350,21 @@
 .pl-tune {
   display: none;
 }
+.pl-panel {
+  --inset: clamp(16px, 1.5vw, 24px);
+  container-type: inline-size;
+  margin-bottom: 18px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  overflow: clip;
+}
 .pl-controls {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 12px;
-  margin-bottom: 18px;
+  padding: 16px var(--inset);
   font-size: 0.92rem;
 }
 .pl-summary {
@@ -381,6 +390,7 @@
   font-size: inherit;
   line-height: 1.45;
   font-weight: 600;
+  text-wrap: balance;
 }
 .pl-summary a {
   white-space: nowrap;
@@ -467,7 +477,7 @@
   display: none;
 }
 .pl-active {
-  margin-bottom: 16px;
+  padding: 0 var(--inset) 14px;
 }
 .pl-active button {
   max-width: 100%;
@@ -718,11 +728,16 @@
   .pl-search .field {
     padding-inline: 10px;
   }
+  .pl-panel {
+    --inset: 14px;
+    margin-bottom: 14px;
+    border-radius: 19px;
+  }
   .pl-controls {
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 14px 10px;
     font-size: 0.9rem;
-    margin-bottom: 14px;
+    padding-block: 14px;
   }
   .pl-summary {
     grid-column: 1 / 3;
@@ -841,6 +856,16 @@
   .hp-windows button {
     padding: 8px 14px;
   }
+  .pl-links {
+    justify-content: space-between;
+  }
+  .pl-links .btn {
+    width: 100%;
+    font-size: 0.96rem;
+    min-height: 47px;
+  }
+}
+@media (max-width: 465px), (min-width: 731px) and (max-width: 815px) {
   .pl-controls {
     column-gap: 8px;
     font-size: 0.875rem;
@@ -849,13 +874,16 @@
     padding-inline: 10px;
     gap: 5px;
   }
-  .pl-links {
-    justify-content: space-between;
+}
+@media (max-width: 410px), (min-width: 731px) and (max-width: 815px) {
+  .pl-sort .icon:first-child {
+    display: none;
   }
-  .pl-links .btn {
-    width: 100%;
-    font-size: 0.96rem;
-    min-height: 47px;
+  .pl-sort select {
+    padding-inline: 8px 28px;
+  }
+  .pl-sort .icon:last-child {
+    right: 8px;
   }
 }
 @media (max-width: 365px) {
@@ -873,14 +901,11 @@
   .pl-search .field {
     padding-inline: 8px;
   }
-  .pl-sort .icon:first-child {
+  .pl-panel {
+    --inset: 12px;
+  }
+  .pl-tune .icon {
     display: none;
-  }
-  .pl-sort select {
-    padding-inline: 8px 28px;
-  }
-  .pl-sort .icon:last-child {
-    right: 8px;
   }
   .pl-title h1 {
     font-size: 1.96rem;
@@ -901,29 +926,85 @@
   margin: 0 0 12px;
   font-size: 0.9rem;
 }
-.pl-nearby:not([hidden]) {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 14px 16px;
-  margin-bottom: 15px;
-  border: 1px solid #cfe4f8;
-  border-radius: 16px;
+.pl-adjust,
+.pl-panel > p {
+  padding: 12px var(--inset);
+  border-top: 1px solid var(--line);
   background: var(--soft);
-  font-size: .94rem;
+  font-size: 0.91rem;
+  line-height: 1.45;
 }
-.pl-nearby .icon {
-  flex: none;
+.pl-adjust {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  text-align: left;
+}
+.pl-adjust:hover {
+  background: #e7f2fe;
+}
+.pl-adjust:focus-visible {
+  outline-offset: -4px;
+}
+.pl-adjust > .icon {
   color: var(--blue);
-  margin-top: 1px;
 }
-.pl-nearby p {
+.pl-adjust-copy,
+.pl-adjust-action {
+  display: flex;
+  align-items: center;
+}
+.pl-adjust-copy {
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  font-weight: 620;
+  text-wrap: balance;
+}
+.pl-adjust-copy strong {
+  font-weight: 800;
+}
+.pl-requested {
   color: var(--letter);
-  margin-top: 4px;
-  font-size: .91rem;
+  padding-left: 16px;
+  border-left: 1px solid #c7d9ea;
+  font-size: 0.94em;
+  font-weight: 550;
 }
-.pl-nearby p strong {
-  color: #075cad;
+.pl-adjust-action {
+  gap: 6px;
+  font-size: 0.95em;
+  color: #065fb7;
+  font-weight: 730;
+}
+.pl-adjust-action .icon {
+  width: 16px;
+  height: 16px;
+}
+@container (max-width: 700px) {
+  .pl-adjust-copy {
+    flex-direction: column;
+    align-items: start;
+  }
+  .pl-requested {
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+@container (max-width: 500px) {
+  .pl-adjust {
+    gap: 8px;
+    font-size: 0.875rem;
+  }
+  .pl-adjust-action span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 .pl-live ul {
   margin: 0;
