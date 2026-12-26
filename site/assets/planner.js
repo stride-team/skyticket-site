@@ -167,6 +167,8 @@
     meal = field('meal'),
     budget = field('budget');
   const order = get('[name=order]');
+  // Only an explicit sort belongs in shared URLs. Otherwise the search chooses its default.
+  let selectedOrder = '';
   const results = get('.pl-list');
   const button = (k) => get('[data-open="' + k + '"] strong');
   const ticked = (k) => all(side, '[name="' + k + '"]:checked').map((b) => b.value);
@@ -247,6 +249,7 @@
     }
     setSelect(flight, flightFilter);
     setSelect(order, current.get('order'));
+    selectedOrder = order.value;
     budget.value = between(current.get('budget'), 1, 999999999, '');
     for (const box of all(side, '[type=checkbox]'))
       box.checked = current.getAll(box.name).includes(box.value);
@@ -286,7 +289,7 @@
       meal: meal.value || pendingMeal,
       flight: flight.value,
       budget: budgetLimit(),
-      order: order.value,
+      order: selectedOrder,
       hotel: chosen,
       from: plan.from,
       to: plan.to,
@@ -621,6 +624,63 @@
     }
     return [...groups.values()];
   }
+  // Run only on eligible offers. Never relax destination, party, price or hotel filters.
+  function selectLiveWindow(offers, { from, to, min, max }) {
+    const exact = offers.filter((offer) =>
+      (!from || offer.departureDate >= from) && (!to || offer.departureDate <= to) &&
+      offer.nights >= min && offer.nights <= max);
+    if (exact.length || !offers.length) return { offers: exact, mode: 'exact' };
+
+    const first = from ? Date.parse(from) : -Infinity;
+    const last = to ? Date.parse(to) : Infinity;
+    let best = Infinity;
+    let bestShift = Infinity;
+    const nearest = [];
+    for (const offer of offers) {
+      const departure = Date.parse(offer.departureDate);
+      const shiftDays = Math.max(first - departure, departure - last, 0) / day;
+      const score = shiftDays + Math.max(min - offer.nights, offer.nights - max, 0);
+      // Each changed day or night counts once. On ties preserve the original departure.
+      if (score < best || (score === best && shiftDays < bestShift)) {
+        nearest.length = 0;
+        best = score;
+        bestShift = shiftDays;
+      }
+      if (score === best && shiftDays === bestShift) nearest.push(offer);
+    }
+    return { offers: nearest, mode: 'nearby' };
+  }
+  function liveChanges(groups, { from, to, min, max }) {
+    const dates = new Set();
+    const durations = new Set();
+    for (const { offer } of groups) {
+      if ((from && offer.departureDate < from) || (to && offer.departureDate > to)) {
+        dates.add(offer.departureDate);
+      }
+      if (offer.nights < min || offer.nights > max) durations.add(offer.nights);
+    }
+    const changes = [];
+    if (dates.size) changes.push([
+      'Вылет', period(from, to, true), [...dates].sort().map((d) => displayDate(d, true)).join(' или '),
+    ]);
+    if (durations.size) changes.push([
+      'Длительность', nights(min, max),
+      [...durations].sort((a, b) => a - b).map((n) => nights(n, n)).join(' или '),
+    ]);
+    return changes;
+  }
+  function renderLiveChanges(changes) {
+    const notice = one(live, '[data-live-nearby]');
+    const rows = one(notice, '[data-live-changes]');
+    notice.hidden = !changes.length;
+    rows.replaceChildren(...changes.map(([label, before, after]) => {
+      const row = document.createElement('p');
+      const value = document.createElement('strong');
+      value.textContent = after;
+      row.append(label + ' ' + before + ' → ', value);
+      return row;
+    }));
+  }
   const offerLabel = (count) =>
     money.format(count) + ' ' + { one: 'тур', few: 'тура', many: 'туров' }[plural.select(count)];
   const hotelLabel = (count) =>
@@ -790,8 +850,6 @@
     coverage.textContent = coverage.hidden ? '' : coverageLabel + ' — ' + displayDate(lastDeparture, true) + '.';
     const matching = available.filter((offer) => {
       if (!isBishkekPair || legacyFeatures.length) return false;
-      if ((plan.from && offer.departureDate < plan.from) ||
-          (plan.to && offer.departureDate > plan.to) || offer.nights < plan.min || offer.nights > plan.max) return false;
       if (country.value && offer.country !== country.value) return false;
       if (requestedResort && !resortNames(offer).some((name) => sameResort(name, requestedResort))) return false;
       if (query && !cityKey(offer.hotel).includes(query)) return false;
@@ -806,11 +864,16 @@
       }
       return true;
     });
-    const groups = groupLiveOffers(matching, order.value);
+    const selection = selectLiveWindow(matching, plan);
+    const nearby = selection.mode === 'nearby';
+    order.value = selectedOrder || (nearby || !params().size ? 'date' : 'price');
+    const groups = groupLiveOffers(selection.offers, order.value);
+    renderLiveChanges(nearby ? liveChanges(groups, plan) : []);
+    if (nearby) coverage.hidden = true;
     const offerCount = groups.reduce((total, group) => total + 1 + group.alternatives.length, 0);
     const total = get('[data-total]');
     total.textContent = liveOffers === undefined || (liveFetchFailed && !available.length) ? 'Туры с ценами' :
-      'Найдено ' + hotelLabel(groups.length);
+      (nearby ? 'Похожие туры · ' : 'Найдено ') + hotelLabel(groups.length);
     list.replaceChildren();
     list.hidden = !groups.length;
     const pages = Math.max(1, Math.ceil(groups.length / livePageSize));
@@ -1007,7 +1070,8 @@
   $all('[data-clear]').forEach(
     (b) =>
       (b.onclick = () => {
-        for (const f of [resort, q, flight, meal, budget, order]) f.value = '';
+        for (const f of [resort, q, flight, meal, budget]) f.value = '';
+        selectedOrder = '';
         for (const box of all(side, 'input:checked')) box.checked = false;
         chosen = '';
         legacyFeatures = [];
@@ -1047,7 +1111,10 @@
   origin.onchange = () => {
     if (origin.validity.valid) render();
   };
-  order.onchange = () => render();
+  order.onchange = () => {
+    selectedOrder = order.value;
+    render();
+  };
   side.oninput = (e) => {
     if (e.target === resort) pendingResort = null;
     if (e.target === meal) pendingMeal = null;
