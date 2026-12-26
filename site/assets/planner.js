@@ -490,11 +490,10 @@
       search.scrollIntoView({ block: 'center' });
     };
   };
-  function tourURL(offer, includeBack = false) {
+  function tourURL(offer, returnTo) {
     const params = new URLSearchParams({ id: offer.id });
-    if (includeBack) {
-      params.set('back', pageURL(livePage));
-    }
+    if (returnTo) params.set('back', pageURL(livePage));
+    if (returnTo === 'results') params.set('returnTo', 'results');
     return '/goryashchie-tury/tur/?' + params;
   }
   function sendLink(id, offer) {
@@ -685,6 +684,19 @@
     money.format(count) + ' ' + { one: 'тур', few: 'тура', many: 'туров' }[plural.select(count)];
   const hotelLabel = (count) =>
     money.format(count) + ' ' + { one: 'отель', few: 'отеля', many: 'отелей' }[plural.select(count)];
+  function summarizeLiveOffers(groups) {
+    let count = 0;
+    let cheapest;
+    // Date sorting can put the lowest fare among a hotel's other departures.
+    for (const { offer, alternatives } of groups) {
+      count += 1 + alternatives.length;
+      if (!cheapest || offer.price < cheapest.price) cheapest = offer;
+      for (const other of alternatives) {
+        if (other.price < cheapest.price) cheapest = other;
+      }
+    }
+    return { count, cheapest };
+  }
   const liveCard = live && one(live, '[data-live-card]');
   const destinationImages = new Map(live ? [...one(live, '[data-live-destinations]').content.children]
     .map((item) => [item.dataset.country, item.dataset.image]) : []);
@@ -695,6 +707,25 @@
         history.replaceState({ ...history.state, liveTour: offer.id }, '');
       }
     });
+  }
+
+  function renderLiveSummary(groups, nearby, unavailable) {
+    const total = get('[data-total]');
+    const summary = get('[data-live-summary]');
+    const { count, cheapest } = summarizeLiveOffers(groups);
+    total.textContent = groups.length ? hotelLabel(groups.length) : unavailable ? 'Туры с ценами' : 'Туры не найдены';
+    summary.hidden = !cheapest;
+    if (!cheapest) {
+      summary.replaceChildren();
+      return;
+    }
+    const label = nearby ? 'Похожие туры' : count === groups.length ? 'Туры' : offerLabel(count);
+    const price = document.createElement('a');
+    price.textContent = (count > 1 ? 'от ' : '') + livePrice(cheapest);
+    // This fare can belong to a hotel many pages away. Return to the summary.
+    price.href = tourURL(cheapest, 'results');
+    price.title = 'Открыть тур в ' + hotelTitle(cheapest.hotel);
+    summary.replaceChildren(count > 1 ? label + ' ' : '', price, ' за двоих');
   }
 
   function liveTourCard({ offer }) {
@@ -729,7 +760,7 @@
     for (const slot of links) {
       const link = document.createElement('a');
       link.className = slot.className;
-      link.href = tourURL(offer, true);
+      link.href = tourURL(offer, 'hotel');
       rememberOffer(link, offer);
       if (slot.contains(photo)) link.setAttribute('aria-label', 'Подробнее о туре в ' + hotelTitle(offer.hotel));
       link.append(...slot.childNodes);
@@ -870,10 +901,6 @@
     const groups = groupLiveOffers(selection.offers, order.value);
     renderLiveChanges(nearby ? liveChanges(groups, plan) : []);
     if (nearby) coverage.hidden = true;
-    const offerCount = groups.reduce((total, group) => total + 1 + group.alternatives.length, 0);
-    const total = get('[data-total]');
-    total.textContent = liveOffers === undefined || (liveFetchFailed && !available.length) ? 'Туры с ценами' :
-      (nearby ? 'Похожие туры · ' : 'Найдено ') + hotelLabel(groups.length);
     list.replaceChildren();
     list.hidden = !groups.length;
     const pages = Math.max(1, Math.ceil(groups.length / livePageSize));
@@ -882,17 +909,20 @@
     const restoredIndex = tourToRestore ? groups.findIndex(({ offer, alternatives }) =>
       offer.id === tourToRestore || alternatives.some((item) => item.id === tourToRestore)) : -1;
     if (restoredIndex >= 0) livePage = Math.floor(restoredIndex / livePageSize) + 1;
-    if (liveOffers !== undefined && !(liveFetchFailed && !available.length)) livePage = Math.min(livePage, pages);
+    const unavailable = liveOffers === undefined || (liveFetchFailed && !available.length);
+    if (!unavailable) livePage = Math.min(livePage, pages);
+    renderLiveSummary(groups, nearby, unavailable);
     const url = pageURL(livePage);
     if (url !== location.pathname + location.search) {
       if (wasNumberedPage) history.pushState(null, '', url);
       else history.replaceState(null, '', url);
     }
     const offset = (livePage - 1) * livePageSize;
-    range.hidden = !groups.length;
-    range.textContent = groups.length
-      ? 'Показано ' + money.format(offset + 1) + '–' + money.format(Math.min(offset + livePageSize, groups.length)) +
-        ' из ' + money.format(groups.length) + ' · ' + offerLabel(offerCount) : '';
+    const end = Math.min(offset + livePageSize, groups.length);
+    range.hidden = pages <= 1;
+    range.textContent = range.hidden ? '' :
+      (offset + 1 === end ? 'Отель ' : 'Отели ' + money.format(offset + 1) + '–') +
+      money.format(end) + ' из ' + money.format(groups.length);
     pageControls(pages);
     status.hidden = !!groups.length;
     status.textContent = liveOffers === undefined ? 'Загружаем предложения…' :
