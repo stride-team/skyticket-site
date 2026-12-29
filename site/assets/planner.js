@@ -19,7 +19,10 @@
   function landingQuery(t) {
     const q = new URLSearchParams();
     if (t.origin && t.origin !== 'Бишкек') q.set('origin', t.origin);
-    if (t.dest && t.dest !== 'Пока выбираю') {
+    if (t.country) {
+      q.set('country', t.country);
+      if (t.resort) q.set('resort', t.resort);
+    } else if (t.dest && t.dest !== 'Пока выбираю') {
       const country = cities.find((c) => cityKey(c) === cityKey(t.dest));
       q.set(country ? 'country' : 'destination', country || t.dest);
     }
@@ -51,6 +54,7 @@
     if (quick) quick.href = link('/goryashchie-tury/', params);
     if (!hotHome) return;
     params.delete('country');
+    params.delete('resort');
     params.delete('q');
     params.delete('destination');
     params.set('days', soon);
@@ -396,8 +400,8 @@
     input.select();
   }
 
-  // The live feed owns the available options. The picker reads the same
-  // controls as URL restoration, filtering and the manager enquiry.
+  // The picker shares its options with URL restoration, filters and the enquiry.
+  // A country can be selected even before a fare is available.
   const pickers = [
     [country, 'Куда летим?', 'Найти страну', 'globe'],
     [resort, 'Курорт', 'Найти курорт', 'pin'],
@@ -753,7 +757,7 @@
       : total;
   }
   let liveOffers;
-  let sourceCountries = [], lastOptions, updateLiveOptions;
+  let sourceCountries = tourFeedCountries(), lastOptions, updateLiveOptions;
   let liveFetchFailed = false;
   function currentLiveOffer(offer) {
     const now = Date.now();
@@ -1037,9 +1041,15 @@
     quotes.controller?.abort();
     quotes = { offers: [] };
   }
-  function syncQuotes() {
+  function syncQuotes(now, first) {
     const selected = country.value || pendingCountry;
-    const config = tourQuotes.criteria(group(), plan, selected);
+    const travellers = group();
+    // A country without catalogue prices may still have offers for two. Wait
+    // for the feed first so an existing price never triggers another search.
+    const missingFare = travellers.standard && liveOffers !== undefined &&
+      sourceCountries.includes(selected) &&
+      !liveOffers.some(o => o.country === selected && validLive(o, now, first));
+    const config = tourQuotes.criteria(travellers, plan, selected, missingFare);
     const key = JSON.stringify(config);
     if (quotes.key === key) return;
     resetQuotes();
@@ -1072,6 +1082,7 @@
     }
     function accept(name, rows) {
       if (quotes !== run || signal.aborted) return;
+      rememberOfferAges(group(), rows);
       // A final empty result withdraws previous provisional offers for this country.
       parts.set(name, rows);
       run.offers = [...parts.values()].flat();
@@ -1109,8 +1120,11 @@
     get('.pl-note').textContent = travellers.standard ? defaultNote :
       'Вылет · ' + travellers.origin + ' · ' + party(plan) +
         (plan.kids && plan.ages ? ' · возраст детей — ' + plan.ages : '') + '. Стоимость и места подтвердит менеджер.';
-    quoteInfo.hidden = travellers.standard;
-    if (travellers.standard) return;
+    if (travellers.standard && !quotes.queries && !quotes.reason) {
+      quoteInfo.hidden = true;
+      quoteInfo.classList.remove('is-checking');
+      return;
+    }
     const priced = quotes.offers.some(o => validLive(o, Date.now(), today()));
     const allCountries = !country.value && !pendingCountry;
     const checking = 'Проверяем цены' + (quotes.checking ? ' · ' + quotes.checking : '') + '.';
@@ -1170,8 +1184,8 @@
     const stars = ticked('stars');
     const maxPrice = budgetLimit();
     const requestedResort = resort.value || pendingResort;
-    syncQuotes();
-    if (lastOptions !== quotes.offers && (liveOffers || quotes.offers.length)) updateLiveOptions();
+    syncQuotes(now, first);
+    if (lastOptions !== quotes.offers) updateLiveOptions();
     const quoted = quotes.offers.filter(offer => validLive(offer, now, first));
     const examples = !group().standard && !quoted.length;
     const available = quoted.length ? quoted : (liveOffers || []).filter(offer => validLive(offer, now, first));
@@ -1280,9 +1294,7 @@
         }
         select.value = selected;
       };
-      // A destination without two-person fares can still return a family or solo price.
-      const countries = group().standard ? [] : sourceCountries;
-      refreshSelect(country, [...countries, ...catalog.map(o => o.country), ...active.map(o => o.country)],
+      refreshSelect(country, [...sourceCountries, ...catalog.map(o => o.country), ...active.map(o => o.country)],
         country.value || pendingCountry || '');
       refreshSelect(meal, fresh.map(tourvisorMealName), meal.value || pendingMeal || '');
       refreshSelect(flight, fresh.map((offer) => tourvisorFlightName(offer.flight)), flight.value);
@@ -1325,21 +1337,22 @@
         const feed = await loadTourFeed();
         sourceCountries = tourFeedCountries(feed);
         liveOffers = tourFeedOffers(feed);
-        if (pendingDestination) {
-          const countryName = sourceCountries.concat(liveOffers.map((offer) => offer.country))
-            .find((name) => cityKey(name) === cityKey(pendingDestination));
-          if (countryName) {
-            pendingCountry = countryName;
-            q.value = '';
-          }
-          pendingDestination = '';
-        }
         liveFetchFailed = false;
       } catch {
         liveFetchFailed = true;
         liveOffers ??= [];
       } finally {
         loading = false;
+      }
+      // Resolve older home links even if the remote feed is unavailable.
+      if (pendingDestination) {
+        const countryName = sourceCountries.concat(liveOffers.map((offer) => offer.country))
+          .find((name) => cityKey(name) === cityKey(pendingDestination));
+        if (countryName) {
+          pendingCountry = countryName;
+          q.value = '';
+        }
+        pendingDestination = '';
       }
       updateLiveOptions();
       pendingCountry = pendingMeal = null;

@@ -18,9 +18,9 @@ const tourQuotes = (() => {
     return ages.length === group.kids && ages.every(age => age <= 15) ? ages : null;
   };
 
-  function criteria(group, plan, country) {
+  function criteria(group, plan, country, missingFare = false) {
     const ages = ageList(group);
-    if (group.standard) return {};
+    if (group.standard && (!country || !missingFare)) return {};
     if (group.adults > 6 || group.kids > 3 || !['Бишкек', 'Алматы', 'Ташкент'].includes(group.origin)) {
       return { reason: 'Для этого состава или города вылета цену и размещение проверит менеджер.' };
     }
@@ -44,6 +44,11 @@ const tourQuotes = (() => {
 
   function normalize(raw, country, expiresAt, id, detail = false) {
     const hotel = text(raw?.title);
+    if (raw?.expiresAt != null) {
+      const rowExpiry = typeof raw.expiresAt === 'string' ? Date.parse(raw.expiresAt) : raw.expiresAt;
+      if (!Number.isSafeInteger(rowExpiry) || !Number.isSafeInteger(expiresAt)) return null;
+      expiresAt = Math.min(expiresAt, rowExpiry);
+    }
     if (!hotel || !text(country) || !/^quote-[1-9]\d{0,18}$/.test(id) ||
         !/^\d{4}-\d{2}-\d{2}$/.test(raw.date) || !Number.isFinite(Date.parse(raw.date)) ||
         iso(new Date(raw.date)) !== raw.date || raw.date <= today() ||
@@ -113,21 +118,34 @@ const tourQuotes = (() => {
     }
   }
 
+  function sameAges(actual, expected) {
+    if (!Array.isArray(actual) || !Array.isArray(expected) || actual.length !== expected.length) return false;
+    const ascending = (a,b) => a - b;
+    const sorted = [...expected].sort(ascending);
+    return [...actual].sort(ascending).every((age, index) => age === sorted[index]);
+  }
+
   async function search(query, signal, progress) {
     function offers(job) {
       if (!Array.isArray(job.offers)) return [];
       const expiry = job.expiresAt ?? (job.state === 'partial' ? Date.now() + 30000 : undefined);
+      const seen = new Set();
       return job.offers.filter(row => typeof row?.tourId === 'string' && numericId.test(row.tourId) &&
           (row.country == null || row.country === query.country) &&
           (row.adults == null || row.adults === query.adults) &&
           (row.children == null || row.children === query.ages?.length) &&
+          (row.ages === undefined || sameAges(row.ages, query.ages)) &&
           (row.departureCity == null || row.departureCity === query.departureCity) &&
           (!query.dateFrom || row.date >= query.dateFrom) && (!query.dateTo || row.date <= query.dateTo) &&
           (!query.nightsMin || row.nights >= query.nightsMin) && (!query.nightsMax || row.nights <= query.nightsMax))
         .map(row => normalize(row, query.country, expiry, 'quote-' + row.tourId))
-        .filter(Boolean);
+        .filter(offer => {
+          if (!offer || seen.has(offer.id)) return false;
+          seen.add(offer.id);
+          return true;
+        });
     }
-    return offers(await run(query, signal, job => progress(offers(job))));
+    return offers(await run(query, signal, job => progress?.(offers(job))));
   }
 
   async function detail(id, group, signal) {
@@ -135,6 +153,7 @@ const tourQuotes = (() => {
     const job = await run({ tourId: id.slice(6) }, signal);
     const row = job.detail;
     if (!row || row.status === 'sold' || row.adults !== group.adults || row.children !== group.kids ||
+        (row.ages !== undefined && group.ages && !sameAges(row.ages, ageList(group))) ||
         cityKey(text(row.departureCity)) !== cityKey(group.origin)) throw Error('Party or availability changed');
     const offer = normalize(row, row.country, job.expiresAt, id, true);
     if (!offer) throw Error('Expired offer');

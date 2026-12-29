@@ -114,7 +114,7 @@ const services = {
     guests: 'Туристы',
     dates: 'Даты тура',
     dest: 'Страна, город',
-    choices: ['Турция', 'ОАЭ', 'Вьетнам', 'Мальдивы', 'Таиланд', 'Пока выбираю'],
+    get choices() { return [...tourFeedCountries(), 'Пока выбираю']; },
     intro: 'Хочу подобрать тур.',
     hint: 'Можно добавить пожелания к отелю и питанию.',
   },
@@ -122,7 +122,7 @@ const services = {
     action: 'Подобрать рейс',
     guests: 'Пассажиры',
     dates: 'Даты полёта',
-    dest: 'Город прилёта',
+    dest: 'Страна, город',
     choices: ['Стамбул', 'Дубай', 'Пхукет', 'Москва', 'Анталья', 'Ташкент'],
     intro: 'Помогите подобрать авиабилеты.',
     hint: 'Укажите в сообщении, нужен ли багаж и сколько будет чемоданов.',
@@ -131,7 +131,7 @@ const services = {
     action: 'Узнать о визе',
     guests: 'Заявители',
     dates: 'Дата поездки',
-    dest: 'Шенген или США',
+    dest: 'Выберите страну',
     choices: ['Шенгенская виза', 'Виза в США'],
     intro: 'Нужна консультация по визе.',
     hint: 'Можно добавить страны поездки. Для консультации не нужны паспортные данные.',
@@ -187,14 +187,21 @@ function loadTourFeed() {
   return pendingFeed;
 }
 
-function tourFeedCountries({ sources }) {
-  const names = new Set();
+// Snapshot of the public feed's destination directory (29 Dec 2026).
+// The directory is useful even before the feed arrives. It does not imply availability.
+function tourFeedCountries({ sources } = {}) {
+  const names = new Set([
+    'Абхазия', 'Азербайджан', 'Вьетнам', 'Грузия', 'Египет', 'Индия', 'Индонезия',
+    'Казахстан', 'Катар', 'Китай', 'Маврикий', 'Малайзия', 'Мальдивы', 'ОАЭ', 'Оман',
+    'Россия', 'Сейшелы', 'Таиланд', 'Танзания', 'Тунис', 'Турция', 'Узбекистан',
+    'Филиппины', 'Шри-Ланка', 'Япония',
+  ]);
   for (const source of Array.isArray(sources) ? sources : []) {
     if (typeof source?.id !== 'string' || !source.id.startsWith('tourvisor:')) continue;
     const name = source.id.slice('tourvisor:'.length);
     if (/^\p{L}[\p{L}\p{M} '’.-]{0,74}$/u.test(name)) names.add(name);
   }
-  return [...names];
+  return [...names].sort((a,b) => a.localeCompare(b,'ru'));
 }
 
 function tourFeedOffers({ offers, pendingOffers }) {
@@ -296,6 +303,12 @@ function tourParty(params) {
   // Only restore ages while moving between pages within this tab.
   if (kids && params.get('returnTo') !== 'selection') {
     try {
+      const id = params.get('id');
+      if (id?.startsWith('quote-')) {
+        const saved = offerAgeMap().get(id + '|' + tourPartyParams(group));
+        if (saved && validTourAges(saved.ages)) group.ages = saved.ages;
+        return group;
+      }
       const draft = JSON.parse(sessionStorage.getItem('skyticket.trip.ages'));
       if (draft && draft.key === String(tourPartyParams(group)) && draft.until > Date.now() &&
           typeof draft.ages === 'string' && draft.ages.length <= 70) group.ages = draft.ages;
@@ -303,23 +316,90 @@ function tourParty(params) {
   }
   return group;
 }
+const validTourAges = value => typeof value === 'string' && value.length <= 70 &&
+  /^[\d\s,.;игодалет]+$/iu.test(value) && !/\d{3}/.test(value);
+const offerAgesKey = 'skyticket.trip.offerAges';
+function offerAgeMap() {
+  const items = JSON.parse(sessionStorage.getItem(offerAgesKey) || '[]');
+  const now = Date.now();
+  return new Map(items.filter(([,item]) => item?.until > now));
+}
+// A family can change ages without changing the head count. Never apply the
+// current search draft to an older quote or expose child ages in a shared URL.
+function rememberOfferAges(group, offers) {
+  if (!group.kids || !validTourAges(group.ages) || !offers.length) return;
+  try {
+    const saved = offerAgeMap(), ages = clean(group.ages);
+    const suffix = '|' + tourPartyParams(group);
+    const until = Date.now() + 30 * 60_000;
+    for (const {id} of offers) {
+      if (!/^quote-[1-9]\d{0,18}$/.test(id)) continue;
+      const key = id + suffix;
+      const old = saved.get(key);
+      saved.delete(key);
+      saved.set(key, { ages: old && old.ages !== ages ? '' : ages, until });
+    }
+    sessionStorage.setItem(offerAgesKey, JSON.stringify([...saved].slice(-1024)));
+  } catch { /* If storage is unavailable, omit ages from the detail draft. */ }
+}
 function rememberTourAges(group) {
   const name = 'skyticket.trip.ages';
   try {
-    if (!group.kids || !group.ages || !/^[\d\s,.;игодалет]+$/iu.test(group.ages) || /\d{3}/.test(group.ages)) sessionStorage.removeItem(name);
+    if (!group.kids || !validTourAges(group.ages)) sessionStorage.removeItem(name);
     else sessionStorage.setItem(name, JSON.stringify({
       key: String(tourPartyParams(group)), ages: clean(group.ages), until: Date.now() + 30 * 60_000,
     }));
   } catch { /* The current form still works without storage. */ }
 }
 
+// The directory remains usable before the feed arrives and without a connection.
+// A resort belongs to its country. Equal names in different countries stay separate.
+function bookingPlaces(feed) {
+  const countries = tourFeedCountries(feed);
+  const names = new Set(countries);
+  const resorts = new Map();
+  if (feed) {
+    for (const offer of tourFeedOffers(feed)) {
+      const country = offer.country;
+      if (!names.has(country)) continue;
+      for (const name of tourResorts(offer)) {
+        const key = country + '/' + cityKey(name);
+        if (!resorts.has(key)) resorts.set(key, { label: name, country, resort: name });
+      }
+    }
+  }
+  return {
+    countries,
+    resorts: [...resorts.values()].sort((a, b) => a.label.localeCompare(b.label, 'ru')),
+  };
+}
+
+function bookingOptions(mode, places, value) {
+  const query = cityKey(value);
+  const match = label => cityKey(label).includes(query);
+  const common = mode === 'tour' ? ['Пока выбираю'] : services[mode].choices;
+  const group = mode === 'air' ? 'Города' : mode === 'visa' ? 'Визы' : '';
+  const options = common.filter(match).map(label => ({ label, group, symbol: mode === 'visa' ? 'passport' : 'pin' }));
+  for (const country of places.countries) {
+    if (match(country)) options.push({ label: country, group: 'Страны', country, symbol: 'globe' });
+  }
+  if (mode === 'tour' && query) {
+    for (const resort of places.resorts) {
+      if (match(resort.label)) options.push({ ...resort, group: 'Курорты и города', symbol: 'pin' });
+    }
+  }
+  return options;
+}
+
 function buildMessage(mode, s) {
   const lines = ['Здравствуйте, SkyTicket!', services[mode].intro];
   if (mode === 'visa') {
-    lines.push(s.dest);
+    lines.push(services.visa.choices.includes(s.dest) ? s.dest : 'Страна поездки — ' + s.dest);
     if (s.goal) lines.push('Цель поездки — ' + s.goal);
   } else {
-    lines.push('Откуда — ' + s.origin, 'Куда — ' + (s.dest || 'Пока выбираю'));
+    const destination = s.resort && s.country ? s.resort + ', ' + s.country : s.dest;
+    lines.push('Откуда — ' + s.origin, 'Куда — ' + (destination || 'Пока выбираю'));
+    if (mode === 'air' && s.country) lines.push('Помогите выбрать город прилёта.');
   }
   if (s.start) {
     const oneWay = mode === 'air' && !s.end;
@@ -378,11 +458,11 @@ function initBooking(book) {
     const visa = mode === 'visa';
     const descriptors = [
       visa
-        ? ['dest', 'passport', 'Тип визы', s.dest, meta.dest]
+        ? ['dest', 'passport', 'Страна или виза', s.dest, meta.dest]
         : ['origin', 'pin', 'Откуда', s.origin, 'Город вылета'],
       visa
         ? ['goal', 'globe', 'Цель поездки', s.goal, 'Выберите цель']
-        : ['dest', 'globe', 'Куда', s.dest, meta.dest],
+        : ['dest', 'globe', 'Куда', s.resort ? s.resort + ', ' + s.country : s.dest, meta.dest],
       ['dates', 'cal', meta.dates, displayRange(s), visa ? 'Выбрать дату' : 'Выбрать даты'],
       ['guests', 'users', meta.guests, party(s)],
     ];
@@ -429,42 +509,35 @@ function initBooking(book) {
     dialog.close();
   }
 
+  let places;
+  let loadingPlaces;
   function edit(key, next = false) {
     if (key === 'dates') return calendar(mode, state[mode], show, find, commit);
     if (key === 'guests') return editGuests();
     const s = state[mode];
     const origin = key === 'origin';
     const goal = key === 'goal';
+    const destination = key === 'dest';
     const visa = mode === 'visa';
-    const choices = origin
-      ? departureCities
-      : goal
-        ? ['Туризм', 'В гости', 'Деловая поездка', 'Другая цель']
-        : services[mode].choices;
-    const title = origin ? 'Откуда летим?' : goal ? 'Цель поездки' : visa ? 'Выберите визу' : 'Куда летим?';
-    const placeholder = origin ? 'Город вылета' : services[mode].dest;
-    const formMarkup = visa
-      ? ''
-      : `<form class="entry" novalidate>
-      <input type="text" maxlength="${origin && mode === 'tour' ? 50 : 70}" required aria-label="${placeholder}" placeholder="${placeholder}"
+    const title = origin ? 'Откуда летим?' : goal ? 'Цель поездки' : visa ? 'Куда едете?' : 'Куда летим?';
+    const placeholder = origin ? 'Город вылета' : visa ? 'Страна или виза' : services[mode].dest;
+    const formMarkup = goal ? '' : `<form class="entry" novalidate>
+      <input type="search" maxlength="${origin && mode === 'tour' ? 50 : 70}" required aria-label="${placeholder}" placeholder="${placeholder}"
         aria-describedby="place-error" autocomplete="off" autocapitalize="words">
       <button class="btn" type="submit">Выбрать</button></form>`;
-    show(
-      title,
-      formMarkup +
-        `<p class="entry-error" id="place-error" role="alert"></p>
-      <div class="choices">${choices
-        .map(
-          (label) =>
-            `<button type="button">${icon(goal ? 'globe' : visa ? 'passport' : 'pin')}${label}</button>`,
-        )
-        .join('')}</div>`,
-    );
+    show(title, formMarkup +
+      '<p class="entry-error" id="place-error" role="alert"></p>' +
+      '<div class="choices booking-places"></div><p class="booking-hint" role="status"></p>');
 
     const input = find('.entry input');
     const error = find('#place-error');
-    function choose(text) {
-      const value = clean(text);
+    const list = find('.choices');
+    if (destination) list.classList.add('destination-list');
+    const hint = find('.booking-hint');
+    let directory = destination && (places || bookingPlaces());
+    let options, offline = false, query = '';
+    function choose(option) {
+      const value = clean(option.label);
       if (input) {
         const opposite = origin ? s.dest : s.origin;
         if (!/\p{L}/u.test(value) || /[<>]/.test(value) || (mode === 'tour' && origin && !validDepartureCity(value))) {
@@ -480,26 +553,102 @@ function initBooking(book) {
           return;
         }
       }
-      commit({ [key]: value });
+      commit(destination ? { dest: value, country: option.country || '', resort: option.resort || '' } : { [key]: value });
       if (next) form.requestSubmit();
     }
+
+    function draw() {
+      const current = list.contains(document.activeElement) && document.activeElement.textContent;
+      const scroll = list.scrollTop;
+      const items = origin ? departureCities : ['Туризм', 'В гости', 'Деловая поездка', 'Другая цель'];
+      options = destination ? bookingOptions(mode, directory, query) : items
+        .filter(name => cityKey(name).includes(cityKey(query)))
+        .map(label => ({ label, symbol: goal ? 'globe' : 'pin' }));
+      list.replaceChildren();
+      let lastGroup, previous;
+      for (const option of options) {
+        if (option.group && option.group !== lastGroup) {
+          const heading = document.createElement('h3');
+          heading.textContent = option.group;
+          list.append(heading);
+          lastGroup = option.group;
+        }
+        const button = document.createElement('button');
+        button.type = 'button';
+        const selected = option.label === s[key] && (!destination || !s.country || option.country === s.country);
+        button.setAttribute('aria-pressed', String(selected));
+        button.innerHTML = icon(option.symbol) + '<span></span>' + (selected ? icon('check') : '');
+        button.querySelector('span').textContent = option.label;
+        if (option.resort) {
+          const country = document.createElement('small');
+          country.textContent = option.country;
+          button.append(country);
+        }
+        button.onclick = () => choose(option);
+        if (current && button.textContent === current) previous = button;
+        list.append(button);
+      }
+      list.scrollTop = scroll;
+      previous?.focus({ preventScroll: true });
+      hint.textContent = !options.length ? 'Совпадений нет. Можно ввести название вручную.' :
+        offline && mode === 'tour' ? 'Город или курорт можно ввести вручную.' : '';
+    }
+    draw();
+    list.onkeydown = event => {
+      const buttons = [...list.querySelectorAll('button')];
+      const index = buttons.indexOf(event.target);
+      const target = { ArrowDown: buttons[index + 1], ArrowUp: buttons[index - 1] || input,
+        Home: buttons[0], End: buttons.at(-1) }[event.key];
+      if (target) {
+        event.preventDefault();
+        target.focus();
+      }
+    };
     if (input) {
       input.value = s[key] || '';
+      input.onfocus = () => input.select();
       input.oninput = () => {
         error.textContent = '';
         input.removeAttribute('aria-invalid');
+        query = input.value;
+        list.scrollTop = 0;
+        draw();
       };
-      input.focus();
-      input.select();
-      find('.entry').onsubmit = (event) => {
+      input.onkeydown = event => {
+        if (event.key === 'ArrowDown' && list.querySelector('button')) {
+          event.preventDefault();
+          list.querySelector('button').focus();
+        }
+      };
+      if (matchMedia('(pointer: fine)').matches) {
+        input.focus();
+      }
+      find('.entry').onsubmit = event => {
         event.preventDefault();
-        choose(input.value);
+        if (/[<>]/.test(input.value)) return choose({ label: input.value });
+        const term = cityKey(input.value);
+        const exact = options.filter(o => term && cityKey(o.label) === term);
+        if (destination && s.dest === input.value && s.resort) return choose({ label: s.dest, country: s.country, resort: s.resort });
+        if (exact.length > 1) {
+          error.textContent = 'Выберите страну из списка.';
+          list.querySelector('button')?.focus();
+          return;
+        }
+        const prefix = destination && term.length >= 2 && options.length === 1 &&
+          cityKey(options[0].label).startsWith(term) ? options[0] : null;
+        choose(exact[0] || prefix || { label: input.value });
       };
     }
-    dialog.querySelectorAll('.choices button').forEach((button, i) => {
-      button.setAttribute('aria-pressed', String(choices[i] === s[key]));
-      button.onclick = () => choose(choices[i]);
-    });
+    if (destination && !places) {
+      loadingPlaces ??= loadTourFeed().then(bookingPlaces).then(data => { places = data; })
+        .catch(() => { loadingPlaces = undefined; });
+      loadingPlaces.then(() => {
+        if (!dialog.open || !list.isConnected) return;
+        if (places) directory = places;
+        else offline = true;
+        draw();
+      });
+    }
   }
 
   function editGuests() {
@@ -616,6 +765,7 @@ function initBooking(book) {
       mode = 'air';
       state.air.origin = 'Бишкек';
       state.air.dest = button.dataset.city;
+      state.air.country = '';
       render();
       const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
       book.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });

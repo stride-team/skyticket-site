@@ -973,6 +973,82 @@ body:has(dialog[open]) {
   color: var(--blue);
   width: 20px;
 }
+/* Keep the input at the same height when a search narrows the list. */
+.book .sheet:has(.destination-list) {
+  margin-block-start: max(5dvh, (100dvh - 680px) / 2);
+}
+.book .dialog-body:has(.booking-places) {
+  display: flex;
+  flex-direction: column;
+  max-height: min(90dvh, 680px);
+  padding-bottom: 17px;
+}
+.book .dialog-body:has(.booking-places) .entry {
+  margin-bottom: 12px;
+}
+.book .booking-places {
+  overflow-y: auto;
+  scroll-padding: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: #b5cee8 transparent;
+  overscroll-behavior: contain;
+}
+.booking-places.destination-list::after {
+  content: '';
+  display: block;
+  position: sticky;
+  bottom: 0;
+  height: 16px;
+  background: linear-gradient(transparent, white);
+  pointer-events: none;
+}
+.booking-places h3 {
+  margin: 7px 12px 4px;
+  color: var(--letter);
+  font-size: .89rem;
+  letter-spacing: -.01em;
+  font-weight: 650;
+}
+.booking-places button + h3 {
+  margin: 7px 0 4px;
+  padding: 13px 12px 0;
+  border-top: 1px solid var(--line);
+}
+.booking-places button:focus-visible {
+  outline-offset: -3px;
+}
+.booking-places button span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.booking-places small, .booking-hint {
+  color: var(--letter);
+  font-size: .89rem;
+  font-weight: 550;
+}
+.booking-hint:not(:empty) {
+  padding: 7px 4px;
+}
+@media (max-width: 420px), (max-height: 500px) {
+  .book .dialog-body:has(.booking-places) {
+    padding: 15px 15px 12px;
+  }
+  .book .dialog-body:has(.booking-places) .dialog-head {
+    gap: 6px;
+    margin-bottom: 13px;
+  }
+  .book .dialog-body:has(.booking-places) h2 {
+    font-size: 1.31rem;
+  }
+  .book .dialog-body:has(.booking-places) .entry .btn {
+    padding-inline: 11px;
+    min-height: 48px;
+    font-size: .92rem;
+  }
+  .booking-places button {
+    min-height: 46px;
+  }
+}
 .hint {
   font-size: 1rem;
   margin-bottom: 18px;
