@@ -55,7 +55,7 @@ const skyPicker = (() => {
         const button = document.createElement('button');
         button.type = 'button';
         button.setAttribute('aria-pressed', String(row.active));
-        if (symbol) button.innerHTML = icon(symbol);
+        if (symbol) button.innerHTML = (options.showFlag && countryFlag(row.label)) || icon(symbol);
         const name = document.createElement('span');
         name.textContent = row.label;
         button.append(name);
@@ -133,6 +133,7 @@ const skyPicker = (() => {
     const refresh = () => {
       const value = sync();
       button.disabled = field.disabled;
+      if (options.showFlag && options.symbol) setPlaceIcon(button, value, options.symbol);
       button.querySelector('.sky-value').textContent = value;
       button.setAttribute('aria-label', options.title + ' · ' + value);
       redraw?.();
@@ -153,6 +154,7 @@ const skyPicker = (() => {
       title: select.dataset.picker || select.getAttribute('aria-label') || 'Выберите вариант',
       search: select.dataset.pickerSearch,
       symbol: select.dataset.pickerIcon,
+      showFlag: select.name === 'country' || select.name === 'origin',
       read: () => [...select.options].filter(option => !option.hidden && !option.matches(':disabled')).map(option => ({
         label: option.label, value: option.index, active: option.selected,
       })),
@@ -173,7 +175,7 @@ const skyPicker = (() => {
   function place(field, { title, symbol, values, empty }) {
     const names = empty ? ['', ...values] : values;
     return attach(field, {
-      title, symbol, empty, manual: true, search: title,
+      title, symbol, empty, manual: true, showFlag: true, search: title,
       get value() { return field.value; },
       validate: validDepartureCity,
       read: () => names.map(value => ({ value, label: value || empty, active: value === field.value })),

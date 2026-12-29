@@ -225,10 +225,6 @@
 .pl-search .field > span {
   flex: 1;
 }
-.pl-search .field:focus {
-  outline: 3px solid #128ffe;
-  outline-offset: 4px;
-}
 .pl-note {
   margin-top: 15px;
   max-width: 92ch;
@@ -1143,7 +1139,6 @@
   margin: -5px;
   padding: 5px;
 }
-.pl-options button:focus-visible { outline-offset: -3px; }
 .pl-sheet .counter input {
   appearance: textfield;
   width: 2.35em;

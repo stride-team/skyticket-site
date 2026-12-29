@@ -381,13 +381,8 @@ html:has(.stay-zoom[open], .sv-dialog[open], .sheet[open]) {
 .stay-query input::placeholder {
   color: #546b85;
 }
-.stay-query:focus-within { outline: 3px solid #128ffe; outline-offset: 3px; }
 .stay-select { min-width: 0; }
 .stay-select .sky-picker { min-height: 56px; height: 100%; }
-.stay-search input[type='search']:focus,
-.stay-select select:focus {
-  outline: none;
-}
 .stay-select select,
 .stay-results select {
   cursor: pointer;

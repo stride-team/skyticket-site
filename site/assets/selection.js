@@ -292,6 +292,7 @@ const tourSelection = (() => {
       get('[data-stars]').textContent = '★'.repeat(stars);
       get('[data-stars]').hidden = !stars;
       get('[data-place]').textContent = place;
+      get('[data-place]').insertAdjacentHTML('afterbegin', countryFlag(data.country));
       get('[data-day]').textContent = day;
       get('[data-length]').textContent = length;
       get('[data-party]').hidden = !!commonGroup && group.standard;

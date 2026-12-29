@@ -56,10 +56,6 @@
 .sc-field .sky-picker:disabled {
   opacity: .78;
 }
-.sc-field .sky-picker:focus-visible, .sc-bar label:focus-within {
-  outline: 3px solid var(--blue);
-  outline-offset: 3px;
-}
 .sc-bar label {
   background: var(--soft);
   padding: 8px 15px 6px;
@@ -86,9 +82,6 @@
 .sc-requests[hidden], .sc-locations [hidden], .sc-poster [hidden], .sc-alert[hidden], .sc-dates .btn[hidden] {
   display: none;
 }
-.sc-bar input:focus {
-  outline: 0;
-}
 .sc-poster,
 .sc-picture {
   position: relative;
@@ -110,6 +103,41 @@
 }
 .sc-picture:hover img {
   transform: scale(1.035);
+}
+.sc-cover {
+  position: relative;
+  display: grid;
+  margin: 0;
+  min-width: 0;
+}
+.sc-cover .sc-picture {
+  min-height: 196px;
+}
+.sc-cover img {
+  object-position: 52% 53%;
+}
+.sc-photo-credit {
+  position: absolute;
+  inset: auto auto 10px 10px;
+  max-width: calc(100% - 20px);
+  background: #061e36d9;
+  border-radius: 9px;
+  padding: 5px 8px;
+  color: white;
+  font-size: .75rem;
+  line-height: 1.5;
+  font-weight: 550;
+}
+.sc-photo-credit a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.sc-poster .sc-photo-credit {
+  inset: 12px auto auto 12px;
+}
+.sc-poster:has(.sc-photo-credit:not([hidden])) {
+  padding-top: 50px;
 }
 .sc-picture > .icon {
   z-index: -3;
@@ -258,7 +286,6 @@
 }
 .sc-days button:focus-visible {
   z-index: 1;
-  outline-offset: -2px;
 }
 .sc-days .sc-listed::after,
 .sc-marked::before {
@@ -428,6 +455,19 @@
 .sc-atlas h2 a:hover {
   color: var(--blue);
 }
+.sc-atlas h2 a {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+}
+.sc-atlas h2 .country-flag {
+  width: 1em;
+  height: .75em;
+  flex-basis: 1em;
+}
+.sc-requests .country-flag {
+  margin-right: 8px;
+}
 .sc-atlas h2 .icon {
   width: 24px;
   color: var(--blue);
@@ -563,6 +603,7 @@
   }
   .sc-bar button {
     font-size: 0.81rem;
+    padding-inline: 2px;
   }
   .sc-month {
     gap: 2px;

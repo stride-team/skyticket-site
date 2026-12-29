@@ -10,6 +10,11 @@ function init() {
   const booking = document.querySelector('#booking');
   if (hero) initGallery(hero);
   if (booking) initBooking(booking);
+  document.querySelectorAll('[data-stay-country]').forEach(place =>
+    setPlaceIcon(place, place.dataset.stayCountry, 'pin'));
+  document.querySelectorAll('.country-grid .country h3, .hp-picture[data-route] h3').forEach(title => {
+    if (!title.querySelector('.country-flag')) title.insertAdjacentHTML('afterbegin', countryFlag(title.textContent));
+  });
 }
 
 function initNavigation(signal) {
@@ -69,6 +74,7 @@ function initGallery(hero) {
     });
     const { name, page } = slides[index].dataset;
     label.textContent = name;
+    setPlaceIcon(link, name.split(', ').at(-1), 'pin');
     link.setAttribute('href', page);
   }
   move(0);
@@ -274,6 +280,34 @@ const cityKey = (text) =>
     .toLowerCase()
     .replace(/ё/g, 'е')
     .replace(/[^\p{L}\p{N}]/gu, '');
+
+// Only these local sprite IDs may appear in a use reference. An unknown
+// destination keeps the normal icon even when its label came from the feed.
+const placeFlags = new Map([
+  ['ab', 'Абхазия'], ['az', 'Азербайджан'], ['vn', 'Вьетнам'], ['ge', 'Грузия'],
+  ['eg', 'Египет'], ['in', 'Индия'], ['id', 'Индонезия'], ['kz', 'Казахстан', 'Алматы'],
+  ['qa', 'Катар'], ['cn', 'Китай'], ['mu', 'Маврикий'], ['my', 'Малайзия'],
+  ['mv', 'Мальдивы'], ['ae', 'ОАЭ', 'Дубай'], ['om', 'Оман'], ['ru', 'Россия', 'Москва'],
+  ['sc', 'Сейшелы'], ['th', 'Таиланд', 'Пхукет'], ['tz', 'Танзания'], ['tn', 'Тунис'],
+  ['tr', 'Турция', 'Стамбул', 'Анталья'], ['uz', 'Узбекистан', 'Ташкент'],
+  ['ph', 'Филиппины'], ['lk', 'Шри-Ланка'], ['jp', 'Япония'],
+  ['kg', 'Кыргызстан', 'Бишкек', 'Ош'], ['us', 'США', 'Виза в США'],
+].flatMap(([id, ...names]) => names.map(name => [cityKey(name), id])));
+function flagSource(name) {
+  const code = typeof name === 'string' && placeFlags.get(cityKey(name));
+  return code ? '/assets/country-flags.svg#' + code : '';
+}
+function countryFlag(name) {
+  const src = flagSource(name);
+  return src ? '<svg class="country-flag" aria-hidden="true"><use href="' + src + '"/></svg>' : '';
+}
+function setPlaceIcon(control, name, fallback) {
+  const svg = control.firstElementChild;
+  const src = flagSource(name);
+  svg.setAttribute('class', src ? 'country-flag' : 'icon');
+  svg.querySelector('use').setAttribute('href', src || '#i-' + fallback);
+}
+
 const clean = (text) =>
   text
     .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069]/g, '')
@@ -306,18 +340,27 @@ function tourParty(params) {
       const id = params.get('id');
       if (id?.startsWith('quote-')) {
         const saved = offerAgeMap().get(id + '|' + tourPartyParams(group));
-        if (saved && validTourAges(saved.ages)) group.ages = saved.ages;
+        if (saved) group.ages = childAgeValues(saved.ages, kids)?.join(', ') || '';
         return group;
       }
       const draft = JSON.parse(sessionStorage.getItem('skyticket.trip.ages'));
-      if (draft && draft.key === String(tourPartyParams(group)) && draft.until > Date.now() &&
-          typeof draft.ages === 'string' && draft.ages.length <= 70) group.ages = draft.ages;
+      if (draft && draft.key === String(tourPartyParams(group)) && draft.until > Date.now()) {
+        group.ages = childAgeValues(draft.ages, kids)?.join(', ') || '';
+      }
     } catch { /* A private window can disable storage. */ }
   }
   return group;
 }
-const validTourAges = value => typeof value === 'string' && value.length <= 70 &&
-  /^[\d\s,.;игодалет]+$/iu.test(value) && !/\d{3}/.test(value);
+// Legacy drafts may contain "4 и 7 лет". Only parse a complete, well-formed list.
+// Never strip non-digits from a value such as "1а5" and turn it into an age.
+function childAgeValues(value, kids) {
+  if (!kids) return [];
+  if (typeof value !== 'string' || value.length > 400) return null;
+  const raw = value.trim();
+  if (!/^\d{1,2}(?:(?:\s*[,;и]\s*|\s+)\d{1,2})*(?:\s*(?:лет|года?|г\.?))?$/iu.test(raw)) return null;
+  const values = raw.match(/\d+/g).map(Number);
+  return values.length === kids && values.every(age => age < 18) ? values : null;
+}
 const offerAgesKey = 'skyticket.trip.offerAges';
 function offerAgeMap() {
   const items = JSON.parse(sessionStorage.getItem(offerAgesKey) || '[]');
@@ -327,9 +370,11 @@ function offerAgeMap() {
 // A family can change ages without changing the head count. Never apply the
 // current search draft to an older quote or expose child ages in a shared URL.
 function rememberOfferAges(group, offers) {
-  if (!group.kids || !validTourAges(group.ages) || !offers.length) return;
+  if (!group.kids || !offers.length) return;
+  const ages = childAgeValues(group.ages, group.kids)?.join(', ');
+  if (!ages) return;
   try {
-    const saved = offerAgeMap(), ages = clean(group.ages);
+    const saved = offerAgeMap();
     const suffix = '|' + tourPartyParams(group);
     const until = Date.now() + 30 * 60_000;
     for (const {id} of offers) {
@@ -344,12 +389,107 @@ function rememberOfferAges(group, offers) {
 }
 function rememberTourAges(group) {
   const name = 'skyticket.trip.ages';
+  const ages = childAgeValues(group.ages, group.kids)?.join(', ');
   try {
-    if (!group.kids || !validTourAges(group.ages)) sessionStorage.removeItem(name);
+    if (!ages) sessionStorage.removeItem(name);
     else sessionStorage.setItem(name, JSON.stringify({
-      key: String(tourPartyParams(group)), ages: clean(group.ages), until: Date.now() + 30 * 60_000,
+      key: String(tourPartyParams(group)), ages, until: Date.now() + 30 * 60_000,
     }));
   } catch { /* The current form still works without storage. */ }
+}
+
+let childAgeSequence = 0;
+function childAgeFields(box, kids, initial, onDone) {
+  const id = 'child-ages-' + ++childAgeSequence;
+  box.classList.add('child-ages');
+  box.innerHTML = '<legend></legend><div class="age-fields"></div>' +
+    '<small>Если ребёнку меньше года, укажите 0.</small><div class="age-error" role="alert"></div>';
+  const legend = box.querySelector('legend');
+  const fields = box.querySelector('.age-fields');
+  const hint = box.querySelector('small');
+  const error = box.querySelector('.age-error');
+  hint.id = id + '-hint';
+  error.id = id + '-error';
+  const inputs = [];
+  const when = box.dataset.childAges === 'stay' ? 'заезда' : 'вылета';
+  const invalid = 'Укажите возраст цифрами от 0 до 17.';
+
+  function warn(input, message = '') {
+    for (const field of inputs) field.removeAttribute('aria-invalid');
+    if (message) input.setAttribute('aria-invalid', 'true');
+    error.textContent = message;
+  }
+  function add() {
+    const n = inputs.length + 1;
+    const label = document.createElement('label');
+    label.innerHTML = '<span></span><input name="ages" type="text" inputmode="numeric" autocomplete="off">';
+    label.firstChild.textContent = 'Ребёнок ' + n;
+    const field = label.querySelector('input');
+    field.setAttribute('aria-describedby', hint.id + ' ' + error.id);
+    let last = '';
+    // Reject mixed pastes before the browser can trim them to a numeric prefix.
+    function reject(event) {
+      event.preventDefault();
+      warn(field, invalid);
+    }
+    field.onpaste = e => {
+      if (!/^\d{1,2}$/.test(e.clipboardData?.getData('text/plain') || '')) reject(e);
+    };
+    field.onbeforeinput = e => {
+      if (!e.inputType.startsWith('insert') || e.data == null) return;
+      const next = field.value.slice(0, field.selectionStart) + e.data + field.value.slice(field.selectionEnd);
+      if (!/^\d{0,2}$/.test(next)) reject(e);
+    };
+    field.oninput = () => {
+      if (!/^\d{0,2}$/.test(field.value)) {
+        field.value = last;
+        warn(field, invalid);
+        return;
+      }
+      last = field.value;
+      warn(field, Number(last) >= 18 ? invalid : '');
+    };
+    field.onkeydown = e => {
+      if (e.key !== 'Enter' || e.isComposing) return;
+      e.preventDefault();
+      if (inputs[n]) inputs[n].focus();
+      else onDone();
+    };
+    inputs.push(field);
+    fields.append(label);
+  }
+  function resize(count) {
+    if (!Number.isInteger(count) || count < 0 || count > 99) return;
+    box.hidden = !count;
+    legend.textContent = (count === 1 ? 'Возраст ребёнка' : 'Возраст детей') + ' на дату ' + when;
+    if (inputs.length === count) return;
+    while (inputs.length > count) inputs.pop().parentElement.remove();
+    while (inputs.length < count) add();
+    inputs.forEach((field, index) => {
+      field.parentElement.firstChild.hidden = count === 1;
+      field.placeholder = count === 1 ? 'Полных лет' : 'Лет';
+      field.setAttribute('aria-label', count === 1 ? legend.textContent : 'Возраст ребёнка ' + (index + 1));
+      field.enterKeyHint = index < count - 1 ? 'next' : 'done';
+    });
+    warn();
+  }
+  function read() {
+    const values = inputs.map(input => input.value);
+    // A customer can request a quote without ages. Never silently omit a child
+    // when only some members of a family have been entered.
+    if (values.every(value => !value)) return '';
+    const index = values.findIndex(value => !/^\d{1,2}$/.test(value) || Number(value) >= 18);
+    if (index < 0) return values.map(Number).join(', ');
+    warn(inputs[index], values[index] ? invalid : 'Укажите возраст ребёнка ' + (index + 1) + '.');
+    inputs[index].focus();
+    return null;
+  }
+  resize(kids);
+  childAgeValues(initial, kids)?.forEach((age, index) => {
+    inputs[index].value = age;
+    inputs[index].oninput();
+  });
+  return { resize, read };
 }
 
 // The directory remains usable before the feed arrives and without a connection.
@@ -478,7 +618,8 @@ function initBooking(book) {
       const button = fields.children[index];
       button.disabled = false;
       button.dataset.key = key;
-      button.querySelector('use').setAttribute('href', '#i-' + symbol);
+      const place = key === 'dest' ? s.country || value : key === 'origin' ? value : '';
+      setPlaceIcon(button, place, symbol);
       button.querySelector('small').textContent = title;
       const label = button.querySelector('strong');
       label.textContent = value || placeholder;
@@ -577,7 +718,8 @@ function initBooking(book) {
         button.type = 'button';
         const selected = option.label === s[key] && (!destination || !s.country || option.country === s.country);
         button.setAttribute('aria-pressed', String(selected));
-        button.innerHTML = icon(option.symbol) + '<span></span>' + (selected ? icon('check') : '');
+        const flag = goal ? '' : countryFlag(option.country || option.label);
+        button.innerHTML = (flag || icon(option.symbol)) + '<span></span>' + (selected ? icon('check') : '');
         button.querySelector('span').textContent = option.label;
         if (option.resort) {
           const country = document.createElement('small');
@@ -669,13 +811,11 @@ function initBooking(book) {
         <button aria-label="Увеличить — ${label}">${icon('plus')}</button>
       </div></div>`,
         )
-        .join('') + (mode === 'tour' ? `<label data-child-ages hidden>Возраст детей на дату вылета
-          <input class="msg" maxlength="70" placeholder="Например, 4 и 7 лет" autocomplete="off">
-          <small>Возраст нужен для расчёта цены в Tourvisor.</small></label>` : '') +
+        .join('') + (mode === 'tour' ? '<fieldset data-child-ages hidden></fieldset>' : '') +
           '<button class="btn done">Готово</button>',
     );
-    const ages = find('[data-child-ages]');
-    if (ages) ages.querySelector('input').value = s.ages || '';
+    const box = find('[data-child-ages]');
+    const ages = box && childAgeFields(box, s.kids, s.ages, () => find('.done').click());
     dialog.querySelectorAll('.counter').forEach((counter, i) => {
       const [key, , min] = labels[i];
       const [minus, plus] = counter.querySelectorAll('button');
@@ -684,14 +824,17 @@ function initBooking(book) {
         minus.disabled = draft[key] === min;
         plus.disabled = draft[key] === 99;
         counter.querySelector('b').textContent = draft[key];
-        if (ages && key === 'kids') ages.hidden = !draft.kids;
+        if (ages && key === 'kids') ages.resize(draft.kids);
       }
       minus.onclick = () => change(-1);
       plus.onclick = () => change(1);
       change(0);
     });
     find('.done').onclick = () => {
-      if (ages) draft.ages = draft.kids ? clean(ages.querySelector('input').value) : '';
+      if (ages) {
+        draft.ages = ages.read();
+        if (draft.ages === null) return;
+      }
       commit(draft);
     };
   }

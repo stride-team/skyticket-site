@@ -68,9 +68,28 @@ a {
     box-shadow 0.2s,
     transform 0.25s;
 }
-:focus-visible {
-  outline: 3px solid #128ffe;
-  outline-offset: 4px;
+/* The outline follows the border radius and stays inside the hit area.
+   For a composite field only the outer control draws the focus ring. */
+:focus-visible,
+.field:focus,
+.stay-query:focus-within,
+.sc-bar label:focus-within,
+.enq-toggle input:focus-visible + span,
+.ed-stars label:focus-within {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.stay-query input:focus,
+.sc-bar input:focus {
+  outline: none;
+}
+/* Keep a contrasting inner edge on saturated buttons and selected dates. */
+:is(.btn:not(.light), .days .selected, .sc-days [aria-pressed='true'],
+    .hp-windows [aria-pressed='true'], .pl-presets [aria-pressed='true'],
+    .ts-pick[aria-pressed='true'], .ts-dock a, .stay-choices [data-compare][aria-pressed='true'],
+    .stay-zoom button, .location, .steer button:not(:hover)):focus-visible {
+  outline-color: white;
+  outline-offset: -4px;
 }
 h1,
 h2,
@@ -110,6 +129,36 @@ img {
   fill: none;
   flex: none;
   vertical-align: middle;
+}
+.country-flag {
+  display: inline-block;
+  flex: none;
+  width: 22px;
+  height: 16.5px;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px rgb(8 41 74 / 12%);
+  vertical-align: -.14em;
+  overflow: hidden;
+  pointer-events: none;
+}
+:is(.country, .hp-picture) h3 > .country-flag,
+:is([data-place], [data-location]) > .country-flag {
+  margin-inline-end: .48em;
+  vertical-align: -.08em;
+}
+@media (max-width: 580px) {
+  :is(.field, .sky-picker) > .country-flag {
+    width: 18px;
+    height: 13.5px;
+  }
+  .sc-field .sky-picker > .country-flag {
+    position: absolute;
+    inset-inline-end: 11px;
+    top: 10px;
+  }
+  .sc-field .sky-picker:has(> .country-flag) > .icon:last-child {
+    margin-top: 19px;
+  }
 }
 .wrap {
   width: var(--width);
@@ -228,9 +277,6 @@ header {
 .btn.whatsapp[aria-disabled='true'] {
   box-shadow: none;
   transform: none;
-}
-.whatsapp:focus-visible {
-  outline-color: var(--whatsapp);
 }
 .foot a.whatsapp {
   color: var(--whatsapp-hover);
@@ -1013,9 +1059,6 @@ body:has(dialog[open]) {
   margin: 7px 0 4px;
   padding: 13px 12px 0;
   border-top: 1px solid var(--line);
-}
-.booking-places button:focus-visible {
-  outline-offset: -3px;
 }
 .booking-places button span {
   flex: 1;
@@ -2279,3 +2322,51 @@ main:focus {
     display: none;
   }
 }
+
+/* Consistent age entry in booking, search and hotel enquiry dialogs. */
+.child-ages {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--ink);
+  font-size: .9rem;
+  font-weight: 700;
+}
+.dialog-body > .child-ages { margin-top: 16px; }
+.child-ages legend { padding: 0 0 8px; }
+.age-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 5rem), 1fr));
+  gap: 10px;
+}
+.child-ages .age-fields label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--letter);
+  font-size: .8125rem;
+  font-weight: 650;
+}
+.child-ages .age-fields input {
+  min-width: 0;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid #cddceb;
+  border-radius: 12px;
+  background: white;
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 650;
+}
+.child-ages input::placeholder { color: var(--letter); font-weight: 520; }
+.child-ages .age-fields [aria-invalid=true] { border-color: #b32e14; }
+.child-ages small, .age-error:not(:empty) {
+  display: block;
+  margin-top: 7px;
+  color: var(--letter);
+  font-size: .8125rem;
+  font-weight: 550;
+}
+.age-error:not(:empty) { color: #a02b16; }

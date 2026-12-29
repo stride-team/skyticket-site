@@ -261,6 +261,7 @@
   place-items: center;
   width: 44px;
   height: 46px;
+  border-radius: 9px;
 }
 .ed-stars input {
   position: absolute;
@@ -279,11 +280,6 @@
 }
 .ed-stars label.filled span {
   color: #ea9400;
-}
-.ed-stars input:focus-visible + span {
-  outline: 3px solid var(--blue);
-  outline-offset: 3px;
-  border-radius: 6px;
 }
 .ed-stars output {
   font-size: 0.9rem;

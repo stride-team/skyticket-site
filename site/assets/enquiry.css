@@ -95,10 +95,6 @@
   color: var(--blue);
   box-shadow: 0 2px 8px #0d3b6e1a;
 }
-.enq-toggle input:focus-visible + span {
-  outline: 3px solid #128ffe;
-  outline-offset: 1px;
-}
 .enq-field {
   font-size: 0.875rem;
   font-weight: 650;
@@ -172,7 +168,6 @@
   appearance: textfield;
   font-weight: 760;
   border-radius: 9px;
-  outline-offset: 0;
 }
 .enq-counter input::-webkit-inner-spin-button,
 .enq-counter input::-webkit-outer-spin-button {

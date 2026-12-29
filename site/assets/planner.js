@@ -350,11 +350,11 @@
     render();
     queueDateRefresh?.();
   }
-  function choice(label, active, symbol, apply) {
+  function choice(label, active, symbol, apply, place = '') {
     const row = document.createElement('button');
     row.type = 'button';
     row.setAttribute('aria-pressed', String(active));
-    if (symbol) row.innerHTML = icon(symbol);
+    if (symbol) row.innerHTML = countryFlag(place) || icon(symbol);
     const text = document.createElement('span');
     text.textContent = label;
     row.append(text);
@@ -394,7 +394,7 @@
       error.textContent = '';
     };
     for (const city of departureCities) {
-      choices.append(choice(city, cityKey(city) === cityKey(origin.value), 'pin', () => choose(city)));
+      choices.append(choice(city, cityKey(city) === cityKey(origin.value), 'pin', () => choose(city), city));
     }
     input.focus({ preventScroll: true });
     input.select();
@@ -440,7 +440,7 @@
           if (!changed && select !== order && !(select === country && (pendingCountry || pendingDestination))) return;
           select.dispatchEvent(new Event('input', { bubbles: true }));
           select.dispatchEvent(new Event('change', { bubbles: true }));
-        });
+        }, select === country ? option.value : '');
         choices.append(row);
       }
       status.textContent = !options.length ? 'Нет совпадений. Попробуйте другое название.' : '';
@@ -480,6 +480,7 @@
   }
   function renderFields() {
     button('origin').textContent = origin.value;
+    setPlaceIcon(get('[data-open="origin"]'), origin.value, 'pin');
     for (const [select, label] of pickers) {
       const trigger = get('[data-open="' + select.name + '"]');
       const option = select.selectedOptions[0];
@@ -487,6 +488,7 @@
       trigger.disabled = select.disabled;
       if (select === country) {
         button('country').textContent = value;
+        setPlaceIcon(trigger, value, 'globe');
       } else {
         one(trigger, 'span').textContent = value;
         trigger.setAttribute('aria-label', label + ' · ' + value);
@@ -562,23 +564,24 @@
     dialog(
       'Туристы',
       `<div>${counter('adults', 'Взрослые', 1)}${counter('kids', 'Дети', 0)}</div>
-      <label>Возраст детей на дату вылета<input name="ages" placeholder="Например, 4 и 7 лет" maxlength="70" autocomplete="off">
-        <small>Для расчёта в Tourvisor укажите возраст каждого ребёнка в годах. Для младенца до года укажите 0.</small></label>${applyButton}`,
+      <fieldset data-child-ages hidden></fieldset>${applyButton}`,
       () => {
-        Object.assign(plan, { adults: +a.value, kids: +k.value, ages: +k.value ? clean(ages.value) : '' });
+        const ages = ageFields.read();
+        if (ages === null) return false;
+        Object.assign(plan, { adults: +a.value, kids: +k.value, ages });
         rememberTourAges(group());
         render();
       },
     );
-    const { adults: a, kids: k, ages } = form.elements;
-    ages.value = plan.ages;
+    const { adults: a, kids: k } = form.elements;
+    const ageFields = childAgeFields(one(form, '[data-child-ages]'), plan.kids, plan.ages, () => form.requestSubmit());
     for (const input of [a, k]) {
       input.value = plan[input.name];
       const [minus, plus] = all(input.closest('.counter'), 'button');
       const update = () => {
         minus.disabled = +input.value <= +input.min;
         plus.disabled = +input.value >= +input.max;
-        if (input === k) ages.closest('label').hidden = !+input.value;
+        if (input === k && input.validity.valid) ageFields.resize(+input.value);
       };
       minus.onclick = () => { input.stepDown(); update(); };
       plus.onclick = () => { input.stepUp(); update(); };
@@ -929,6 +932,7 @@
     stars.setAttribute('aria-label', category + ' звёзд');
     stars.hidden = !category;
     one(card, '[data-location]').textContent = place;
+    one(card, '[data-location]').insertAdjacentHTML('afterbegin', countryFlag(offer.country));
     one(card, 'h3 [data-view]').textContent = hotelTitle(offer.hotel);
     const flightName = tourvisorFlightName(offer.flight);
     const originLabel = travellers.origin === 'Бишкек' ? 'Из Бишкека' : 'Вылет · ' + travellers.origin;

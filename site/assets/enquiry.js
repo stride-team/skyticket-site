@@ -134,9 +134,7 @@
           ${counter(id, 'adults', 'Взрослые', 1)}
           ${counter(id, 'kids', 'Дети', 0)}
         </div>
-        <label class="enq-field" hidden>Возраст детей на дату заезда
-          <input name="ages" maxlength="70" placeholder="Например, 3 и 7 лет">
-        </label>
+        <fieldset data-child-ages="stay" hidden></fieldset>
         <div class="enq-field">Питание
           <select name="meal" data-picker="Питание" aria-label="Питание">
             <option value="">Любое</option>
@@ -245,15 +243,15 @@
 
     // Ages stay in this tab. Never add them to links between hotel pages.
     const group = tourParty(tourPartyParams(prefs));
-    fields.ages.value = prefs.kids ? options.ages || group.ages : '';
+    const ageFields = childAgeFields(find('[data-child-ages]'), prefs.kids,
+      options.ages || group.ages, () => form.requestSubmit());
     for (const field of [fields.adults, fields.kids]) {
       const [less, more] = field.parentElement.querySelectorAll('button');
       field.value = prefs[field.name];
       const syncCount = () => {
         less.disabled = Number(field.value) <= Number(field.min);
         more.disabled = Number(field.value) >= Number(field.max);
-        fields.ages.disabled = Number(fields.kids.value) < 1;
-        fields.ages.closest('label').hidden = fields.ages.disabled;
+        if (field === fields.kids && field.validity.valid) ageFields.resize(Number(field.value));
       };
       field.oninput = syncCount;
       less.onclick = () => {
@@ -292,6 +290,8 @@
       event.preventDefault();
       if (start.value && start.value < today()) return dates.click();
       if (!form.reportValidity()) return;
+      const ages = ageFields.read();
+      if (ages === null) return;
       if (planning) {
         const next = {
           adults: Number(fields.adults.value),
@@ -300,12 +300,12 @@
         };
         if (next.mode === 'tour') next.origin = clean(fields.departure.value);
         if (start.value && end.value) Object.assign(next, { start: start.value, end: end.value });
-        rememberTourAges({ ...next, ages: fields.ages.value });
+        rememberTourAges({ ...next, ages });
         options.onApply(next);
         dialog.close();
         return;
       }
-      const message = messageFor(Object.fromEntries(new FormData(form)), names, hot);
+      const message = messageFor({ ...Object.fromEntries(new FormData(form)), ages }, names, hot);
       if (message !== lastMessage) text.value = message;
       lastMessage = message;
       syncPreview();

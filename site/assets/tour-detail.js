@@ -344,6 +344,7 @@
     const former = offer.hotel.match(/^(.+?)\s+\((?:ex\.?|быв\.)\s+(.+)\)$/iu);
     title.textContent = former ? former[1] : offer.hotel;
     const location = find('[data-tour-place]');
+    setPlaceIcon(location, offer.country, 'pin');
     location.querySelector('span').textContent = place;
     location.hidden = !place;
     find('[data-tour-origin]').textContent = group.origin;

@@ -24,7 +24,6 @@
 .sky-sheet .choices { overflow-y: auto; max-height: min(45dvh, 420px); overscroll-behavior: contain; }
 .sky-sheet .choices button { padding: 10px 12px; min-height: 48px; }
 .sky-sheet .choices button span { flex: 1; overflow-wrap: anywhere; }
-.sky-sheet .choices button:focus-visible { outline-offset: -3px; }
 .sky-sheet .entry-error { font-size: .91rem; margin: 8px 0; }
 .sky-sheet .entry-error:empty { display: none; }
 .sky-sheet .entry input { min-height: 48px; }

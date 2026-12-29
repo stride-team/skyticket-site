@@ -10,13 +10,7 @@ const tourQuotes = (() => {
   const numericId = /^[1-9]\d{0,18}$/;
   const text = value => typeof value === 'string' ? clean(value) : '';
   const condition = value => /^(?:н\s*\/\s*д|нет данных|неизвестно|не указано|n\/?a|unknown|[-–—])$/iu.test(text(value)) ? '' : text(value);
-  const ageList = group => {
-    if (!group.kids) return [];
-    const raw = text(group.ages);
-    if (!/^\d{1,2}(?:(?:\s*(?:,|;|и)\s*|\s+)\d{1,2})*(?:\s*(?:лет|года?|г\.?))?$/iu.test(raw)) return null;
-    const ages = raw.match(/\d+/g).map(Number);
-    return ages.length === group.kids && ages.every(age => age <= 15) ? ages : null;
-  };
+  const ageList = group => childAgeValues(group.ages, group.kids);
 
   function criteria(group, plan, country, missingFare = false) {
     const ages = ageList(group);
@@ -24,7 +18,10 @@ const tourQuotes = (() => {
     if (group.adults > 6 || group.kids > 3 || !['Бишкек', 'Алматы', 'Ташкент'].includes(group.origin)) {
       return { reason: 'Для этого состава или города вылета цену и размещение проверит менеджер.' };
     }
-    if (!ages) return { reason: 'Для расчёта укажите возраст каждого ребёнка до 16 лет на дату вылета.', action: 'guests' };
+    if (!ages) return { reason: 'Для расчёта укажите возраст каждого ребёнка на дату вылета.', action: 'guests' };
+    if (ages.some(age => age > 15)) {
+      return { reason: 'Для туристов 16–17 лет стоимость поездки уточнит менеджер.' };
+    }
     const query = { adults: group.adults, ages, departureCity: group.origin };
     if (plan.from) {
       if (plan.to <= today() || plan.from < today() || Date.parse(plan.to) - Date.parse(plan.from) > 20 * 86400000)

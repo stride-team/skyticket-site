@@ -68,8 +68,13 @@
     const cards = [...atlas.querySelectorAll('[data-nation]')];
     const tabs = [...atlas.querySelectorAll('[data-season]')];
     const requests = [];
-    const schedule = new Map();
-    let current = season(first);
+    const recommendations = new Map();
+    const seasonKeys = ['winter', 'spring', 'summer', 'autumn'];
+    let current = seasonKeys.indexOf(params.get('season'));
+    for (const card of cards) {
+      recommendations.set(card, JSON.parse(card.dataset.picks));
+      card.querySelector('h2 a').insertAdjacentHTML('afterbegin', countryFlag(card.dataset.nation));
+    }
     let directoryReady = false;
     const calendarLinks = [...atlas.querySelectorAll('a[href^="/kalendar-turov/"]')];
     let places = new Map();
@@ -78,6 +83,7 @@
       const link = document.createElement('a');
       link.href = href('/kalendar-turov/', country ? { country, resort: name } : { country: name });
       link.textContent = name;
+      if (!country) link.insertAdjacentHTML('afterbegin', countryFlag(name));
       parent.append(link);
       calendarLinks.push(link);
       return link;
@@ -92,6 +98,7 @@
       const country = { country: place.name };
       const calendar = href('/kalendar-turov/', country);
       heading.textContent = place.name;
+      heading.insertAdjacentHTML('afterbegin', countryFlag(place.name));
       heading.insertAdjacentHTML('beforeend', ' ' + icon('right'));
       picture.setAttribute('aria-label', 'Календарь вылетов · ' + place.name);
       picture.href = heading.href = dates.href = calendar;
@@ -115,6 +122,9 @@
       grid.append(card);
     }
     function addDetails(card, place) {
+      const summary = document.createElement('p');
+      summary.className = 'sc-summary';
+      card.querySelector('.sc-links').before(summary);
       if (!place?.dates.size) return;
       const locations = card.querySelector('.sc-locations');
       const existing = [...locations.querySelectorAll('a')].map(a => a.textContent);
@@ -137,10 +147,6 @@
         };
         locations.append(expand);
       }
-      const summary = document.createElement('p');
-      summary.className = 'sc-summary';
-      card.querySelector('.sc-links').before(summary);
-      schedule.set(summary, [...place.dates].sort());
     }
     function update() {
       const term = filter.value.trim();
@@ -154,57 +160,94 @@
         const expanded = expand?.getAttribute('aria-expanded') === 'true';
         let count = 0;
         for (const link of resorts) {
-          link.hidden = filtered ? !matches(name + ' ' + link.textContent) : Boolean(expand && !expanded && count >= 5);
-          if (!link.hidden) count++;
+          const eligible = !link.hasAttribute('data-offseason') && (!filtered || matches(name + ' ' + link.textContent));
+          link.hidden = !eligible || (!filtered && !expanded && count >= 5);
+          if (eligible) count++;
         }
         if (expand) {
-          expand.hidden = filtered;
-          expand.textContent = expanded ? 'Свернуть' : 'Ещё ' + (resorts.length - 5);
+          expand.hidden = filtered || count <= 5;
+          expand.textContent = expanded ? 'Свернуть' : 'Ещё ' + Math.max(0, count - 5);
         }
-        card.hidden = filtered && !count;
+        card.hidden = card.hasAttribute('data-offseason') || (filtered && !count);
       }
-      for (const link of requests) link.hidden = !matches(link.textContent);
+      for (const link of requests) link.hidden = current !== -1 || !matches(link.textContent);
       more.hidden = !requests.some(link => !link.hidden);
       const count = cards.filter(el => !el.hidden).length + requests.filter(el => !el.hidden).length;
       empty.hidden = Boolean(count) || !directoryReady;
-      if (directoryReady) status.textContent = places.size
-        ? 'Направлений в списке — ' + count
-        : 'Сейчас доступен путеводитель. Дополнительные направления не загрузились.';
+      if (directoryReady) {
+        const suffix = places.size ? '' : ' Даты вылета сейчас недоступны.';
+        status.textContent = (current === -1 ? 'Направлений в списке' : 'Направлений на сезон') + ' — ' + count + '.' + suffix;
+      }
+      empty.querySelector('p').textContent = current === -1
+        ? 'Такого направления в списке пока нет. Можно запросить индивидуальный подбор.'
+        : 'По этому запросу нет рекомендаций на выбранный сезон. Посмотрите другие сезоны.';
+      empty.querySelector('button').textContent = current === -1 ? 'Показать все страны' : 'Искать во всех сезонах';
       const search = empty.querySelector('a');
       if (search) search.href = term ? href('/goryashchie-tury/', { destination: term.slice(0, 75) }) : '/goryashchie-tury/';
     }
 
     function select(id) {
       current = id;
+      const all = id === -1;
       for (const tab of tabs) tab.setAttribute('aria-pressed', String(+tab.dataset.season === id));
       for (const tip of atlas.querySelectorAll('[data-tip]')) tip.hidden = +tip.dataset.tip !== id;
-      const months = period.filter((_, n) => season(first + n) === id);
+      const months = period.filter((_, n) => all || season(first + n) === id);
       const departure = dates => [...(dates || [])].sort().find(day => months.includes(day.slice(0, 7)));
+      // Keep recommendations and published dates independent. When a guide has
+      // no picks for this season, do not turn a generic fare into travel advice.
+      for (const card of cards) {
+        const place = places.get(card.dataset.nation);
+        const picks = recommendations.get(card)?.[id];
+        const day = departure(place?.dates);
+        card.toggleAttribute('data-offseason', !all && !(picks ? picks.length : day));
+        for (const link of card.querySelectorAll('.sc-locations a')) {
+          const resort = link.textContent;
+          const relevant = all || (picks ? match(picks, resort) : departure(place?.resorts.get(resort)));
+          link.toggleAttribute('data-offseason', !relevant);
+        }
+        const summary = card.querySelector('.sc-summary');
+        if (summary) summary.textContent = day
+          ? 'Ближайший вылет из Бишкека — ' + displayDate(day, true)
+          : all ? 'Даты вылета уточнит менеджер.' : 'На этот сезон дат в каталоге пока нет.';
+        const tour = card.querySelector('.sc-links a[href^="/goryashchie-tury/"]');
+        if (tour) {
+          const values = {country:card.dataset.nation};
+          if (!all && day) values.from = values.to = day;
+          tour.hidden = !all && !day;
+          tour.href = href('/goryashchie-tury/', values);
+        }
+      }
       for (const link of calendarLinks) {
         const url = new URL(link.href);
-        const place = places.get(url.searchParams.get('country'));
+        const name = url.searchParams.get('country');
+        const place = places.get(name);
         const resort = url.searchParams.get('resort');
         const day = departure(resort ? place?.resorts.get(resort) : place?.dates);
-        url.searchParams.set('month', day?.slice(0, 7) || months[0]);
+        const november = (name === 'Индия' && resort === 'Ковалам') || name === 'Таиланд';
+        const fallback = id === 3 && november ? months.find(month => month.endsWith('-11')) : months[0];
+        url.searchParams.set('month', day?.slice(0, 7) || fallback || months[0]);
         link.href = url.href;
       }
-      for (const [summary, dates] of schedule) {
-        const day = departure(dates);
-        summary.textContent = day
-          ? 'Ближайший вылет из Бишкека в этом сезоне — ' + displayDate(day, true)
-          : 'На этот сезон дат пока нет. Ближайший вылет из Бишкека — ' + displayDate(dates[0], true);
-      }
+      update();
     }
     filter.oninput = update;
     empty.querySelector('button').onclick = () => {
-      filter.value = '';
-      update();
+      if (current === -1) filter.value = '';
+      chooseSeason(-1);
       filter.focus();
     };
-    tabs.forEach(tab => (tab.onclick = () => select(+tab.dataset.season)));
+    function chooseSeason(id) {
+      select(id);
+      if (typeof history !== 'undefined') {
+        const url = new URL(location.href);
+        if (id === -1) url.searchParams.delete('season');
+        else url.searchParams.set('season', seasonKeys[id]);
+        history.replaceState(history.state, '', url);
+      }
+    }
+    tabs.forEach(tab => (tab.onclick = () => chooseSeason(+tab.dataset.season)));
     status.textContent = 'Проверяем направления и даты вылета…';
     select(current);
-    update();
     fetchPlaces(data => {
       directoryReady = true;
       places = data || new Map();
@@ -216,7 +259,6 @@
       }
       for (const card of cards) addDetails(card, places.get(card.dataset.nation));
       select(current);
-      update();
     });
     return;
   }
@@ -365,23 +407,26 @@
     resort.disabled = !names.length;
     const restored = restore(resort, preferred);
     setResort();
-    const img = editorial ? '/assets/' + editorial.id + '.webp' : place?.photo;
+    const img = editorial ? '/assets/' + (editorial.photo || editorial.id + '.webp') : place?.photo;
+    const credit = poster.querySelector('.sc-photo-credit');
+    credit.hidden = editorial?.id !== 'india';
+    picture.alt = editorial?.id === 'india' ? 'Ковалам, Керала, Индия' : '';
     const caption = poster.querySelector('small');
     const hotelName = !editorial && img ? place.hotel : '';
     caption.hidden = true;
     caption.textContent = hotelName;
     picture.hidden = !img;
     picture.onload = () => { caption.hidden = !hotelName; };
-    picture.onerror = () => { picture.hidden = caption.hidden = true; };
+    picture.onerror = () => { picture.hidden = caption.hidden = credit.hidden = true; };
     if (img) {
       if (picture.getAttribute('src') !== img) picture.src = img;
       else if (picture.complete && picture.naturalWidth) caption.hidden = !hotelName;
     } else picture.removeAttribute('src');
-    guide.hidden = !editorial;
-    if (editorial) guide.href = editorial.url;
-    hotels.href = !country.value ? '/strany/' : editorial ? href('/oteli/', { country: country.value })
+    guide.hidden = !editorial?.url;
+    if (editorial?.url) guide.href = editorial.url;
+    hotels.href = !country.value ? '/strany/' : editorial?.url ? href('/oteli/', { country: country.value })
       : href('/goryashchie-tury/', { country: country.value, origin: origin.value });
-    hotels.firstChild.textContent = !country.value ? 'Все страны ' : editorial ? 'Отели ' : 'Все туры ';
+    hotels.firstChild.textContent = !country.value ? 'Все страны ' : editorial?.url ? 'Отели ' : 'Все туры ';
     return restored;
   }
   function resetWarning() {
@@ -404,7 +449,7 @@
     sync();
   };
   origin.onchange = () => {
-    if (country.value && !known(country.value)) hotels.href = href('/goryashchie-tury/', { country: country.value, origin: origin.value });
+    if (country.value && !known(country.value)?.url) hotels.href = href('/goryashchie-tury/', { country: country.value, origin: origin.value });
     sync();
   };
   resort.onchange = () => {
