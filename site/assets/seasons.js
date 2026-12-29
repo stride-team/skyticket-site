@@ -47,7 +47,7 @@
       if (requested) return;
       requested = true;
       observer?.disconnect();
-      loadTourFeed().then(directory).then(render, () => render(null));
+      loadTourFeed('dates').then(directory).then(render, () => render(null));
     }
     // The embedded calendar is below the fold on the homepage.
     if (document.querySelector('[data-sc-open]') && typeof IntersectionObserver !== 'undefined') {

@@ -372,7 +372,8 @@ const tourSelection = (() => {
 
     async function checkFeed(signal) {
       try {
-        const result = await loadTourFeed();
+        const ids = [...new Set(items.filter(item => !model.isQuote(item)).map(item => item.id))];
+        const result = await loadTourFeed('ids', {ids:ids.join(',')});
         if (!signal.aborted) feed = Array.isArray(result?.offers) ? result : null;
       } catch {
         if (!signal.aborted) feed = null;

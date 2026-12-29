@@ -180,66 +180,88 @@ function displayRange({ start, end }, year = false) {
 }
 
 const tourFeedOrigin = () => document.querySelector('meta[name="tour-feed-origin"]').content;
-const tourFeedURL = () => tourFeedOrigin() + '/data/tourvisor.json';
-
-// The searchable hotel directory is independent of inventory and never carries a quote.
-let pendingFeed, hotelDirectory = [], childAgeOptions = {};
+const catalogPath = '/api/tour-catalog';
+const catalogRequests = new Map(), catalogCopies = new Map();
+const publicFilters = new Set(['country','from','to','min','max','order','stars','flight','page']);
+let activeCatalog = 0, backupCatalog, hotelDirectory = [], childAgeOptions = {};
 function reserveHotels() { return hotelDirectory; }
-async function readCatalog(url, timeout) {
-  const response = await fetch(url, {cache:'no-cache',signal:AbortSignal.timeout(timeout)});
+
+// Keep only a few public responses in this page's memory. A copy can be read
+// only when the server explicitly confirms that exact URL again with a 304.
+async function readCatalog(url, mode, conditional = false) {
+  const prior = conditional && catalogCopies.get(url);
+  const response = await fetch(url, {
+    cache:'no-store', mode:'same-origin', referrerPolicy:'no-referrer', signal:AbortSignal.timeout(4500),
+    ...(prior && {headers:{'If-None-Match':prior.tag}}),
+  });
+  if (prior && response.status === 304) return prior.data;
   if (!response.ok) throw Error('Catalog unavailable');
-  const data = await response.json();
-  if (!Array.isArray(data?.offers)) throw Error('Invalid catalog');
+  const raw = await response.json();
+  if (!Array.isArray(raw?.offers) || (mode && (raw.serverCatalog !== true || (raw.mode && raw.mode !== mode))) ||
+      (raw.pendingOffers != null && !Array.isArray(raw.pendingOffers)) ||
+      (raw.hotels != null && !Array.isArray(raw.hotels))) throw Error('Invalid catalog');
+  const data = raw.hotels ? { ...raw, hotels:catalogHotels(raw.hotels,mode) } : raw;
+  if (conditional) {
+    const tag = response.headers?.get?.('ETag');
+    catalogCopies.delete(url);
+    if (tag) {
+      catalogCopies.set(url, {tag,data});
+      if (catalogCopies.size > 4) catalogCopies.delete(catalogCopies.keys().next().value);
+    }
+  }
   return data;
 }
-async function combinedCatalog() {
-  const backupURL = '/api/tour-catalog';
-  let usingMirror = false;
-  const [primary, reserve] = await Promise.all([
-    readCatalog(tourFeedURL(), 5500).catch(() => {
-      usingMirror = true;
-      return readCatalog(backupURL + '?mode=prices', 4200);
-    }).catch(() => null),
-    readCatalog(backupURL, 4500).catch(() => null),
-  ]);
-  childAgeOptions = reserve?.childAgeOptions || (usingMirror && primary?.childAgeOptions) || {};
-  if (Array.isArray(reserve?.hotels)) {
-    hotelDirectory = reserve.hotels.filter(h => typeof h?.country === 'string' && typeof h.hotel === 'string' &&
-      h.hotel.trim() && h.hotel.length <= 120 && !/[<>]/.test(h.hotel))
-      .map(({country,hotel,destination,hotelStars,hotelId,image,images,description}) => ({
-        country,hotel,destination,hotelStars,image,description,
-        ...(hotelId && /^[1-9]\d{0,18}$/.test(String(hotelId)) ? {hotelId:String(hotelId)} : {}),
-        images:Array.isArray(images) ? images.filter(src => typeof src === 'string' && src && src.length <= 300).slice(0,5) : [],
-      }));
-  }
-  if (!primary && !reserve) throw Error('Catalog unavailable');
-  // The directory snapshot also carries unexpired supplemental fares. Use
-  // those when neither full feed was reachable, never over a newer snapshot.
-  if (!primary) return { generatedAt:reserve.generatedAt, sources:reserve.sources,
-    offers:tourFeedOffers(reserve), pendingOffers:reserve.pendingOffers };
-  // A full mirror already includes the reserve. Never reintroduce a price
-  // from another revision or a pending offer hidden by the current feed.
-  if (usingMirror || !reserve?.offers.length) return primary;
-  const sameRevision = primary.generatedAt === reserve.generatedAt;
-  const eligible = new Set((Array.isArray(primary.sources) ? primary.sources : [])
-    .filter(s => s?.status === 'error' || s?.status === 'partial').map(s => s.id));
-  const known = new Set(primary.offers.map(o => o?.id));
-  if (Array.isArray(primary.pendingOffers)) for (const row of primary.pendingOffers) known.add(row?.id);
-  // A fresh party calculation is independent of the scheduled feed. Never
-  // let it replace a currently priced destination or a withdrawn offer.
-  const covered = new Set(tourFeedOffers(primary).map(o=>o.country));
-  const prepared = new Set(tourFeedOffers(reserve).filter(o=>o.prepared===true && !covered.has(o.country)));
-  const extras = reserve.offers.filter(o => {
-    if (!o?.id || known.has(o.id)) return false;
-    if (o.prepared === true ? !prepared.has(o) : !sameRevision || !eligible.has(o.sourceId)) return false;
-    known.add(o.id);
-    return true;
-  });
-  return extras.length ? {...primary,offers:primary.offers.concat(extras)} : primary;
+
+// Older versions of our server exposed a complete price snapshot and a
+// separate hotel directory. The latter's prices are strictly a last resort.
+function legacyCatalog() {
+  backupCatalog ??= Promise.all([
+    readCatalog(catalogPath + '?mode=prices').catch(() => null),
+    readCatalog(catalogPath).catch(() => null),
+  ]).then(([prices, directory]) => {
+    if (!prices && !directory) throw Error('Catalog unavailable');
+    const { generatedAt, sources, offers, pendingOffers } = prices || directory;
+    return { generatedAt, sources, offers, pendingOffers, hotels:directory?.hotels,
+      childAgeOptions:directory?.childAgeOptions || prices?.childAgeOptions };
+  }).finally(() => { backupCatalog = undefined; });
+  return backupCatalog;
 }
-function loadTourFeed() {
-  pendingFeed ??= combinedCatalog().finally(() => { pendingFeed = undefined; });
-  return pendingFeed;
+
+function catalogHotels(hotels, mode) {
+  const valid = hotels.filter(h => typeof h?.country === 'string' && typeof h.hotel === 'string' &&
+    h.hotel.trim() && h.hotel.length <= 120 && !/[<>]/.test(h.hotel));
+  if (mode === 'places') return valid;
+  return valid.map(({country,hotel,destination,resorts,hotelStars,hotelId,image,images,description}) => ({
+      country,hotel,destination,hotelStars,image,description,
+      ...(Array.isArray(resorts) && {resorts}),
+      ...(hotelId && /^[1-9]\d{0,18}$/.test(String(hotelId)) ? {hotelId:String(hotelId)} : {}),
+      images:Array.isArray(images) ? images.filter(src => typeof src === 'string' && src && src.length <= 300).slice(0,5) : [],
+    }));
+}
+
+async function loadTourFeed(mode = 'tours', params = {}) {
+  const query = new URLSearchParams({mode});
+  for (const [name, value] of Object.entries(params)) {
+    if (name !== 'mode' && value != null) query.set(name, value);
+  }
+  const url = catalogPath + '?' + query;
+  const update = mode === 'places' || mode === 'dates' ? 0 : ++activeCatalog;
+  if (!catalogRequests.has(url)) {
+    const conditional = (mode === 'page' || mode === 'tours') &&
+      Object.keys(params).every(key => publicFilters.has(key));
+    const request = readCatalog(url, mode, conditional).catch(legacyCatalog)
+      .then(data => ({ ...data, mode }))
+      .finally(() => catalogRequests.delete(url));
+    catalogRequests.set(url, request);
+  }
+  const data = await catalogRequests.get(url);
+  // A slower previous filter, the calendar and the destination picker must
+  // never replace reference data on the current results page.
+  if (update && activeCatalog === update) {
+    if (data.hotels) hotelDirectory = data.hotels;
+    if (data.childAgeOptions) childAgeOptions = data.childAgeOptions;
+  }
+  return data;
 }
 
 // Bishkek, all flights (including non-charter), checked against the public
@@ -684,7 +706,8 @@ function bookingPlaces(feed, rows = feed ? tourFeedOffers(feed) : [], countries 
     if (!hotels.has(key)) hotels.set(key, { label, hotel:label, country, city:cities[0] || '', match:cityKey(label) });
   }
   for (const offer of rows) add(offer.country, offer.hotel, tourResorts(offer));
-  for (const offer of reserveHotels()) add(offer.country, offer.hotel, tourResorts(offer));
+  const entries = feed?.mode === 'places' ? feed.hotels || [] : reserveHotels();
+  for (const offer of entries) add(offer.country, offer.hotel, tourResorts(offer));
   if (typeof skyTicketHotels !== 'undefined') {
     for (const item of skyTicketHotels) add(item.country, item.name, item.resort ? [item.resort] : []);
   }
@@ -976,7 +999,7 @@ function initBooking(book) {
       };
     }
     if (destination && !places) {
-      loadingPlaces ??= loadTourFeed().then(bookingPlaces).then(data => { places = data; })
+      loadingPlaces ??= loadTourFeed('places').then(bookingPlaces).then(data => { places = data; })
         .catch(() => { loadingPlaces = undefined; });
       loadingPlaces.then(() => {
         if (!dialog.open || !list.isConnected) return;

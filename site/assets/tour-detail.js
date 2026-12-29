@@ -484,7 +484,7 @@
         render(offer);
         return;
       }
-      const result = await loadTourFeed();
+      const result = await loadTourFeed('ids', {ids:id});
       const pending = Array.isArray(result.pendingOffers) ? result.pendingOffers.find(offer => offer?.id === id) : null;
       const selected = result.offers.find(offer => offer?.id === id);
       const offer = pending ? parseOffer(pending, true) : selected && parseOffer(selected);
