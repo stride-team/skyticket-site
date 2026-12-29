@@ -82,13 +82,17 @@ const tourQuotes = (() => {
     const timeout = AbortSignal.timeout(query.tourId ? 60000 : 132000);
     const signal = external ? AbortSignal.any([external, timeout]) : timeout;
     let url = api;
-    let retries = 0, pollErrors = 0;
+    let retries = 0, pollErrors = 0, revision, received;
     while (true) {
       signal.throwIfAborted();
+      // Re-confirm a live snapshot before its 30 second provisional TTL.
+      // A cached quote still keeps its original, absolute deadline.
+      if (Date.now() - received >= 20000) revision = undefined;
       let response;
       try {
         response = await fetch(url, {
           ...(url === api && { method: 'POST', body: JSON.stringify(query), headers: { 'Content-Type': 'application/json' } }),
+          ...(revision !== undefined && { headers: { 'X-Sky-Revision': String(revision) } }),
           cache: 'no-store', credentials: 'omit', signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
         });
         if (url !== api && [502,503,504].includes(response.status)) throw Error('Temporary status error');
@@ -109,8 +113,17 @@ const tourQuotes = (() => {
       if (!response.ok || !/^[0-9a-f]{32}$/.test(job?.id) || (url !== api && url !== api + '/' + job.id) ||
           !['queued', 'running', 'partial', 'done'].includes(job.state)) throw Error('Quote unavailable');
       if (job.state === 'done') return job;
-      if (job.state === 'partial') progress?.(job);
-      await pause(job.state === 'partial' ? 1350 : 500, signal);
+      pollErrors = 0;
+      if (job.unchanged) {
+        if (job.state !== 'partial' || revision === undefined || job.revision !== revision) throw Error('Invalid snapshot');
+      } else if (job.state === 'partial') {
+        revision = Number.isSafeInteger(job.revision) && job.revision >= 0 ? job.revision : undefined;
+        received = Date.now();
+        progress?.(job);
+      } else revision = undefined;
+      // Revision-aware reads are held until the next batch. Older servers
+      // respond immediately to partial reads and still need a polling delay.
+      await pause(job.state === 'partial' && revision === undefined ? 1100 : job.state === 'queued' ? 500 : 120, signal);
       url = api + '/' + job.id;
     }
   }
@@ -122,7 +135,7 @@ const tourQuotes = (() => {
     return [...actual].sort(ascending).every((age, index) => age === sorted[index]);
   }
 
-  async function search(query, signal, progress) {
+  async function search(query, signal, progress, onFinish) {
     function offers(job) {
       if (!Array.isArray(job.offers)) return [];
       const expiry = job.expiresAt ?? (job.state === 'partial' ? Date.now() + 30000 : undefined);
@@ -142,7 +155,9 @@ const tourQuotes = (() => {
           return true;
         });
     }
-    return offers(await run(query, signal, job => progress?.(offers(job))));
+    const job = await run(query, signal, update => progress?.(offers(update)));
+    onFinish?.({ incomplete: job.cached === true || (!query.explore && job.complete === false) });
+    return offers(job);
   }
 
   async function detail(id, group, signal) {
