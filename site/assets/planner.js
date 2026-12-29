@@ -893,7 +893,7 @@
     const summary = get('[data-live-summary]');
     const { count, cheapest } = summarizeLiveOffers(groups);
     const heading = groups.length ? hotelLabel(groups.length) : quotes.busy ? 'Ищем туры' :
-      quotes.action === 'guests' ? 'Расчёт для семьи' : quotes.failed && !quotes.offers.length ? 'Цена по запросу' :
+      quotes.action === 'guests' ? 'Расчёт для семьи' : quotes.failed || quotes.incomplete ? 'Цена по запросу' :
       unavailable ? 'Туры с ценами' : 'Туры не найдены';
     if (total.textContent !== heading) total.textContent = heading;
     summary.hidden = !cheapest;
@@ -1098,6 +1098,7 @@
   let quotes = { offers: [] };
   const quoteInfo = get('.pl-quote-info');
   const quoteAction = get('[data-party-action]');
+  const invite = get('.pl-invite');
   const defaultNote = get('.pl-note').textContent;
   function resetQuotes() {
     clearTimeout(quotes.timer);
@@ -1127,15 +1128,9 @@
     }
     run.controller = new AbortController();
     const signal = run.controller.signal;
-    run.busy = true;
-    run.pending = new Set(run.queries.map(query => query.country));
-    // Keep a useful next step available even for slow or queued searches.
-    // Opening the draft never submits it or stops incoming prices.
-    run.waiting = setTimeout(() => {
-      if (quotes !== run || !run.busy) return;
-      run.delayed = true;
-      renderQuoteNote();
-    }, 25000);
+    run.unavailable = new Set();
+    run.cached = new Set();
+    const incomplete = new Set();
     const parts = new Map();
     function scheduleExpiry() {
       clearTimeout(run.expiry);
@@ -1144,7 +1139,11 @@
       run.expiry = setTimeout(() => {
         if (quotes !== run) return;
         const first = today(), now = Date.now();
-        for (const [name, rows] of parts) parts.set(name, rows.filter(o => validLive(o, now, first)));
+        for (const [name, rows] of parts) {
+          const valid = rows.filter(o => validLive(o, now, first));
+          if (run.failed && rows.length && !valid.length) run.unavailable.add(name);
+          parts.set(name, valid);
+        }
         run.offers = [...parts.values()].flat();
         if (run.offers.length) scheduleExpiry();
         else if (!run.busy && !run.failed) {
@@ -1168,32 +1167,70 @@
       scheduleExpiry();
       return true;
     }
+    function pauseRetry(seconds) {
+      if (!seconds) return;
+      run.retryAt = Math.max(run.retryAt || 0, Date.now() + seconds * 1000);
+      clearTimeout(run.cooldown);
+      function ready() {
+        if (quotes !== run) return;
+        const ms = run.retryAt - Date.now();
+        if (ms > 0) run.cooldown = setTimeout(ready, Math.min(ms + 10, 2147483647));
+        else renderQuoteNote();
+      }
+      ready();
+    }
     async function checkCountry(query) {
+      const name = query.country;
+      let result = {};
       try {
         const rows = await tourQuotes.search(query, signal, partial => {
-          if (accept(query.country, partial)) renderLive(true, true);
-        }, ({ incomplete }) => { if (incomplete) run.incomplete = true; });
-        accept(query.country, rows);
+          if (signal.aborted) return;
+          run.cached.delete(name);
+          if (accept(name, partial)) renderLive(true, true);
+        }, info => { result = info; });
+        if (signal.aborted) return;
+        if (result.incomplete) incomplete.add(name);
+        else incomplete.delete(name);
+        if (result.cached) {
+          run.unavailable.add(name);
+          run.cached.add(name);
+          pauseRetry(result.retryAfter);
+        } else {
+          run.unavailable.delete(name);
+          run.cached.delete(name);
+        }
+        accept(name, rows);
       } catch (error) {
         if (signal.aborted) return;
-        run.failed = true;
-        if (error.retryAfter) {
-          run.retryAt = Math.max(run.retryAt || 0, Date.now() + error.retryAfter * 1000);
-          clearTimeout(run.cooldown);
-          run.cooldown = setTimeout(() => {
-            if (quotes === run) renderQuoteNote();
-          }, run.retryAt - Date.now() + 10);
-        }
+        run.unavailable.add(name);
+        pauseRetry(error.retryAfter);
       }
       if (quotes !== run || signal.aborted) return;
-      run.pending.delete(query.country);
+      run.failed = run.unavailable.size > 0;
+      run.incomplete = incomplete.size > 0;
+      run.pending.delete(name);
       run.busy = run.pending.size > 0;
       if (!run.busy) clearTimeout(run.waiting);
       renderLive(true, true);
     }
-    // One selected destination or both discovery destinations, independently.
-    // Allow synchronous edits to settle without delaying the first request.
-    run.timer = setTimeout(() => run.queries.forEach(checkCountry), 0);
+    function start(queries) {
+      run.busy = true;
+      run.pending = new Set(queries.map(query => query.country));
+      run.waiting = setTimeout(() => {
+        if (quotes !== run || !run.busy) return;
+        run.delayed = true;
+        renderQuoteNote();
+      }, 25000);
+      run.timer = setTimeout(() => queries.forEach(checkCountry), 0);
+    }
+    // Only a deliberate retry starts more work after a refusal. Keep the
+    // other countries and any still valid cached prices during that request.
+    run.retry = () => {
+      if (signal.aborted || run.busy || !run.failed || run.retryAt > Date.now()) return;
+      run.delayed = false;
+      start(run.queries.filter(query => run.unavailable.has(query.country)));
+    };
+    start(run.queries);
   }
   function renderQuoteNote() {
     const travellers = group();
@@ -1202,10 +1239,12 @@
         (plan.kids && plan.ages ? ' · возраст детей — ' + plan.ages : '') + '. Стоимость и места подтвердит менеджер.';
     if (travellers.standard && !quotes.queries && !quotes.reason) {
       quoteInfo.hidden = true;
+      invite.hidden = false;
       quoteInfo.classList.remove('is-checking');
       return;
     }
-    const priced = quotes.offers.some(o => validLive(o, Date.now(), today()));
+    const now = Date.now(), first = today();
+    const priced = quotes.offers.some(o => validLive(o, now, first));
     const waiting = quotes.busy && quotes.delayed && !quotes.visiblePrice;
     const allCountries = !country.value && !pendingCountry;
     const checking = (priced ? 'Ищем ещё туры' : 'Проверяем цены') +
@@ -1214,26 +1253,37 @@
       !quotes.examples ? '' :
       quotes.reason ? 'Показываем примеры туров.' :
       quotes.busy ? 'Пока показываем примеры без цен.' :
-      'Это примеры туров. Менеджер уточнит размещение, вылет и цену для вас.';
-    const cooling = quotes.retryAt > Date.now();
+      'Это примеры туров. Цену уточнит менеджер.';
+    const cooling = quotes.retryAt > now;
+    const cached = Array.from(quotes.cached || []).filter(name =>
+      quotes.offers.some(o => o.country === name && validLive(o, now, first)));
+    const missing = Array.from(quotes.unavailable || []).filter(name => !cached.includes(name) && !quotes.pending.has(name));
+    const note = (names, message) => names.length ? (allCountries ? names.join(' и ') + ' — ' + message.toLowerCase() : message) + '.' : '';
     const hint = quotes.reason || (waiting ? 'Поиск продолжается. Можно передать параметры менеджеру.' : quotes.busy ? checking :
-      (quotes.failed || quotes.incomplete) && priced ? 'Поиск завершён не полностью. Показываем доступные цены.' :
-      quotes.failed ? 'Не удалось обновить цены.' : '');
+      quotes.incomplete && !quotes.failed ? 'Поиск завершён не полностью. Менеджер уточнит варианты.' : '');
+    let pause = '';
+    if (cooling) {
+      const when = new Date(quotes.retryAt);
+      const sameDay = when.toDateString() === new Date(now).toDateString();
+      pause = 'Повторить можно ' + (sameDay ? 'в ' + when.toLocaleTimeString('ru-RU') : when.toLocaleString('ru-RU')) + '.';
+    }
     const dates = priced && !plan.from ? 'Ближайшие 21 день.' : '';
     const nights = priced && plan.min === 1 && plan.max === 365 ? '6–14 ночей.' : '';
-    const message = [hint, context, dates, nights,
+    const message = [hint, note(cached, 'Цены из последней проверки'), note(missing, 'Не удалось обновить цены'),
+      pause, context, dates, nights,
       !priced && budgetLimit() && 'Бюджет передадим менеджеру.'].filter(Boolean).join(' ');
     const info = get('[data-party-info]');
     if (info.textContent !== message) info.textContent = message;
     quoteInfo.hidden = !message;
     quoteInfo.classList.toggle('is-checking', Boolean(quotes.busy));
-    const action = quotes.action || (waiting ? 'request' : !quotes.busy && quotes.failed && !cooling ? 'retry' :
+    const action = quotes.action || (waiting || cooling ? 'request' : !quotes.busy && quotes.failed ? 'retry' :
       allCountries && !quotes.reason ? 'country' : '');
+    invite.hidden = action === 'request' && !quotes.examples && !quotes.visiblePrice;
     quoteAction.hidden = !action;
     quoteAction.textContent = ({ guests: 'Указать возраст', country: 'Выбрать страну',
       dates: 'Изменить даты', nights: 'Изменить ночи', retry: 'Повторить', request: 'Запросить подбор' })[action] || '';
     quoteAction.onclick = () => {
-      if (action === 'retry') { resetQuotes(); render(true); }
+      if (action === 'retry') { quotes.retry(); renderLive(true, true); }
       else if (action === 'request') window.quoteTour();
       else get('[data-open="' + action + '"]').click();
     };
@@ -1276,7 +1326,7 @@
     const examples = !group().standard && !quoted.length;
     const available = quoted.length ? quoted : (liveOffers || []).filter(offer =>
       validLive(offer, now, first) &&
-      (!examples || !quotes.busy || quotes.queries.some(q => q.country === offer.country)));
+      (!examples || (!quotes.busy && !quotes.failed) || quotes.queries.some(q => q.country === offer.country)));
     const coverage = one(live, '[data-live-coverage]');
     const lastDeparture = plan.to && group().standard
       ? available.reduce((last, offer) => (!country.value || offer.country === country.value) && offer.departureDate > last
@@ -1344,7 +1394,7 @@
     status.hidden = !!groups.length || quotes.busy || quotes.action === 'guests';
     status.textContent = status.hidden ? '' :
       unavailable && !liveFetchFailed ? 'Загружаем предложения…' :
-      quotes.failed && !quoted.length ? 'Менеджер уточнит стоимость для вашей группы.' :
+      quotes.failed || quotes.incomplete ? 'Менеджер уточнит стоимость для вашей группы.' :
       legacyFeatures.length ? 'В каталоге нет данных об этих удобствах. Уберите фильтр или уточните варианты у менеджера.' :
       ['Только прямой', 'С пересадкой'].includes(flight.value) ?
         'В каталоге нет данных для выбранного типа перелёта. Уберите фильтр или уточните рейс у менеджера.' :
@@ -1557,7 +1607,7 @@
   search.onsubmit = (e) => {
     e.preventDefault();
     if (!canSend()) return;
-    if (quotes.failed && !quotes.busy && !(quotes.retryAt > Date.now())) resetQuotes();
+    quotes.retry?.();
     render();
     showResults();
   };

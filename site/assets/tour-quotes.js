@@ -78,6 +78,9 @@ const tourQuotes = (() => {
     });
   }
 
+  const retryDelay = job => Number.isSafeInteger(job?.retryAfter) && job.retryAfter > 0
+    ? Math.min(job.retryAfter, Math.floor((8640000000000000 - Date.now()) / 1000)) : 0;
+
   async function run(query, external, progress) {
     const timeout = AbortSignal.timeout(query.tourId ? 60000 : 132000);
     const signal = external ? AbortSignal.any([external, timeout]) : timeout;
@@ -88,28 +91,29 @@ const tourQuotes = (() => {
       // Re-confirm a live snapshot before its 30 second provisional TTL.
       // A cached quote still keeps its original, absolute deadline.
       if (Date.now() - received >= 20000) revision = undefined;
-      let response;
+      let response, job;
       try {
         response = await fetch(url, {
           ...(url === api && { method: 'POST', body: JSON.stringify(query), headers: { 'Content-Type': 'application/json' } }),
           ...(revision !== undefined && { headers: { 'X-Sky-Revision': String(revision) } }),
           cache: 'no-store', credentials: 'omit', signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
         });
-        if (url !== api && [502,503,504].includes(response.status)) throw Error('Temporary status error');
+        job = await response.json().catch(() => null);
+        if (!job?.providerUnavailable && url !== api && [502,503,504].includes(response.status))
+          throw Error('Temporary status error');
       } catch (error) {
         // A lost status response must never launch a second provider search.
         if (signal.aborted || url === api || pollErrors >= 2) throw error;
         await pause(700 * 2 ** pollErrors++, signal);
         continue;
       }
-      const job = await response.json();
+      if (job?.providerUnavailable) throw Object.assign(Error('Provider unavailable'), {
+        retryAfter: retryDelay(job),
+      });
       if (response.status === 503 && job?.error === 'busy' && retries++ < 2) {
         await pause(5000, signal);
         continue;
       }
-      if (job?.providerUnavailable) throw Object.assign(Error('Provider unavailable'), {
-        retryAfter: Number.isSafeInteger(job.retryAfter) ? Math.min(900, Math.max(0, job.retryAfter)) : 0,
-      });
       if (!response.ok || !/^[0-9a-f]{32}$/.test(job?.id) || (url !== api && url !== api + '/' + job.id) ||
           !['queued', 'running', 'partial', 'done'].includes(job.state)) throw Error('Quote unavailable');
       if (job.state === 'done') return job;
@@ -156,7 +160,8 @@ const tourQuotes = (() => {
         });
     }
     const job = await run(query, signal, update => progress?.(offers(update)));
-    onFinish?.({ incomplete: job.cached === true || (!query.explore && job.complete === false) });
+    const cached = job.cached === true;
+    onFinish?.({ cached, retryAfter: retryDelay(job), incomplete: cached || (!query.explore && job.complete === false) });
     return offers(job);
   }
 
