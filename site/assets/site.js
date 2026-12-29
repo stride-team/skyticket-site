@@ -183,6 +183,12 @@ function tourvisorFlightName(type) {
   return type === 'charter' ? 'Чартерный' : type === 'regular' ? 'Регулярный' : '';
 }
 
+function tourvisorPlace({ country, destination }) {
+  const parts = typeof destination === 'string' ? destination.split(',').map(clean) : [];
+  const region = parts.filter(part => part && cityKey(part) !== cityKey(country)).join(', ');
+  return [country, region].filter(Boolean).join(' · ');
+}
+
 const tourvisorMealLabels = new Map(Object.entries({
   'Без питания': ['ro', 'ob', 'без питания', 'ro - без питания', 'ob - без питания'],
   'Завтраки': ['bb', 'завтрак', 'завтраки', 'только завтрак', 'bb - только завтрак'],

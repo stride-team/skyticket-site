@@ -11,9 +11,12 @@
   const back = params.get('back');
   const validBack = back && (back === catalog || back.startsWith(catalog + '?')) && !/[#\\\u0000-\u001f\u007f]/.test(back);
   const anchor = params.get('returnTo') === 'results' ? '#results' : id ? '#' + id : '';
-  const returnURL = validBack ? back + anchor : catalog;
+  const fromSelection = params.get('returnTo') === 'selection' && tourSelection.includesDetail(id);
+  const returnURL = fromSelection ? tourSelection.returnLink() :
+    validBack ? back + anchor : catalog;
   root.querySelectorAll('[data-tour-back]').forEach(link => {
     link.href = returnURL;
+    if (fromSelection) link.firstChild.textContent = 'К подборке ';
     link.hidden = false;
   });
 
@@ -165,7 +168,7 @@
     const duration = nights(offer.nights) + (offer.transit
       ? ' · в отеле ' + nights(offer.nights - offer.transit) + ' · в дороге ' + nights(offer.transit) : '');
     const tripDate = displayDate(offer.departure, true);
-    const place = [...new Set([offer.country, offer.destination].filter(Boolean))].join(' · ');
+    const place = tourvisorPlace(offer);
     title.textContent = offer.hotel;
     const location = find('[data-tour-place]');
     location.querySelector('span').textContent = place;
@@ -257,6 +260,7 @@
       const selected = result.offers.find(offer => offer?.id === id);
       const offer = pending ? parseOffer(pending, true) : selected && parseOffer(selected);
       if (!offer) return expired();
+      tourSelection.connect(find('[data-pick]'), pending || selected);
       render(offer);
     } catch {
       if (initial) showState('Не удалось загрузить условия тура. Попробуйте ещё раз или вернитесь в каталог.', true);

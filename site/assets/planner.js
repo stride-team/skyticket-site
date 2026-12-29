@@ -513,9 +513,9 @@
     if (!p.get('country') && id) p.set('country', skyTicketHotels.find((h) => h.id === id).country);
     const address = location.origin + (offer ? tourURL(offer) : link(catalogPath, p));
     dialog(
-      id || offer ? 'Поделиться туром' : 'Поделиться подборкой',
-      `${offer ? '' : '<p>Ссылка сохранит отели, даты и параметры поиска. Возраст детей в ссылку не входит.</p>'}
- <input class="msg" readonly aria-label="${offer ? 'Ссылка на тур' : 'Ссылка на подборку'}">
+      id || offer ? 'Поделиться туром' : 'Поделиться поиском',
+      `${id || offer ? '' : '<p>Ссылка сохранит даты и фильтры. Результаты могут измениться. Чтобы отправить конкретные туры, добавьте их в подборку.</p>'}
+ <input class="msg" readonly aria-label="${id || offer ? 'Ссылка на тур' : 'Ссылка на поиск'}">
  <button type="button" class="btn" data-copy>Копировать ссылку</button>
  <button type="button" class="link" data-native>Поделиться</button><p role="status"></p>`,
     );
@@ -750,13 +750,14 @@
     const item = document.createElement('li');
     item.id = offer.id;
     const card = liveCard.content.firstElementChild.cloneNode(true);
+    tourSelection.connect(one(card, '[data-pick]'), offer);
     const photo = one(card, 'img');
     const media = one(card, '.stay-image');
     const sourcePhoto = tourvisorPhoto(offer.image);
     const destinationImage = offer.country === 'Турция' && resortNames(offer).includes('Стамбул')
       ? '/assets/istanbul.webp' : destinationImages.get(offer.country);
     const links = all(card, '[data-view]');
-    const place = [offer.country, offer.destination].filter(Boolean).join(' · ');
+    const place = tourvisorPlace(offer);
     const stars = one(card, '.stay-stars');
     const category = tourvisorHotelStars(offer);
     stars.textContent = '★'.repeat(category);
