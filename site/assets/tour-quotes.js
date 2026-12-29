@@ -13,9 +13,12 @@ const tourQuotes = (() => {
   const ageList = group => childAgeValues(group.ages, group.kids);
 
   function criteria(group, plan, country, missingFare = false, destinations = tourFeedCountries()) {
+    if (!tourPartyAllowed(group)) {
+      return { invalidParty:true, action:'guests', reason:'За один поиск можно выбрать от 1 до 6 взрослых и до 3 детей. Измените состав туристов.' };
+    }
     const ages = ageList(group);
     if (group.standard && !missingFare) return {};
-    if (group.adults > 6 || group.kids > 3 || !['Бишкек', 'Алматы', 'Ташкент'].includes(group.origin)) {
+    if (!['Бишкек', 'Алматы', 'Ташкент'].includes(group.origin)) {
       return { reason: 'Для этого состава или города вылета цену и размещение проверит менеджер.' };
     }
     if (!ages) return { reason: 'Для расчёта укажите возраст каждого ребёнка на дату вылета.', action: 'guests' };
@@ -148,8 +151,7 @@ const tourQuotes = (() => {
     return [...actual].sort(ascending).every((age, index) => age === sorted[index]);
   }
 
-  async function search(query, signal, progress, onFinish) {
-    function offers(job) {
+  function matchingOffers(query, job) {
       if (!Array.isArray(job.offers)) return [];
       const expiry = job.expiresAt ?? (job.state === 'partial' ? Date.now() + 30000 : undefined);
       const seen = new Set();
@@ -168,11 +170,34 @@ const tourQuotes = (() => {
           seen.add(offer.id);
           return true;
         });
+  }
+
+  async function reserve(queries, signal) {
+    const rows = new Map();
+    if (!queries.length || queries.some(q => !q.explore || q.hotel)) return rows;
+    const byCountry = new Map(queries.map(q => [q.country,q]));
+    const {country, ...shared} = queries[0];
+    const response = await fetch(api, {
+      method:'POST', headers:{'Content-Type':'application/json'}, credentials:'omit', cache:'no-store',
+      signal:AbortSignal.any([signal,AbortSignal.timeout(4800)]),
+      body:JSON.stringify({...shared,reserveOnly:true,countries:[...byCountry.keys()].slice(0,32)}),
+    });
+    if (!response.ok) return rows;
+    const payload = await response.json();
+    for (const item of Array.isArray(payload?.results) ? payload.results : []) {
+      const query = byCountry.get(item?.country);
+      if (!query) continue;
+      const valid = matchingOffers(query,item);
+      if (valid.length) rows.set(query.country,valid);
     }
-    const job = await run(query, signal, update => progress?.(offers(update)));
+    return rows;
+  }
+
+  async function search(query, signal, progress, onFinish) {
+    const job = await run(query, signal, update => progress?.(matchingOffers(query,update)));
     const cached = job.cached === true;
     onFinish?.({ cached, retryAfter: retryDelay(job), incomplete: cached || (!query.explore && job.complete === false) });
-    return offers(job);
+    return matchingOffers(query,job);
   }
 
   async function detail(id, group, signal) {
@@ -186,5 +211,5 @@ const tourQuotes = (() => {
     if (!offer) throw Error('Expired offer');
     return offer;
   }
-  return { criteria, search, detail };
+  return { criteria, search, detail, reserve };
 })();

@@ -150,6 +150,7 @@ const plural = new Intl.PluralRules('ru');
 const adults = { one: 'взрослый', few: 'взрослых', many: 'взрослых' };
 const children = { one: 'ребёнок', few: 'ребёнка', many: 'детей' };
 function party(s) {
+  if (!Number.isSafeInteger(s.adults) || !Number.isSafeInteger(s.kids ?? 0)) return 'Уточните состав';
   const main = `${s.adults} ${adults[plural.select(s.adults)]}`;
   return s.kids ? `${main} + ${s.kids} ${children[plural.select(s.kids)]}` : main;
 }
@@ -168,6 +169,7 @@ const today = () => bishkekDate.format(new Date());
 // Kyrgyzstan observes UTC+06:00 year-round.
 const bishkekMidnight = (day) => Date.parse(day + 'T00:00:00+06:00');
 const iso = (date) => date.toISOString().slice(0, 10);
+const firstTourDay = () => iso(new Date(Date.parse(today()) + 86400000));
 function displayDate(day, year = false) {
   const text = shortDate.format(new Date(day)).replaceAll('.', '');
   return year ? `${text} ${day.slice(0, 4)}` : text;
@@ -349,6 +351,12 @@ const clean = (text) =>
 
 // The catalogue, detail and share links carry only the group size and city.
 const validDepartureCity = city => /^[\p{L}][\p{L}\p{M} '‘’–.,()-]{0,49}$/u.test(city);
+const tourPartyLimits = Object.freeze({ adults: 6, kids: 3 });
+const tourPartyHint = 'До 6 взрослых и до 3 детей.';
+function tourPartyAllowed({ adults, kids }) {
+  return Number.isInteger(adults) && adults >= 1 && adults <= tourPartyLimits.adults &&
+    Number.isInteger(kids) && kids >= 0 && kids <= tourPartyLimits.kids;
+}
 function tourPartyParams({ origin, adults, kids }) {
   const params = new URLSearchParams();
   if (origin && origin !== 'Бишкек') params.set('origin', origin);
@@ -359,7 +367,9 @@ function tourPartyParams({ origin, adults, kids }) {
 function tourParty(params) {
   const count = (key, min, fallback) => {
     const value = params.get(key);
-    return /^\d{1,2}$/.test(value) && +value >= min ? +value : fallback;
+    // Preserve legacy counts until the traveller explicitly changes them.
+    if (!/^\d+$/.test(value)) return fallback;
+    return Number.isSafeInteger(+value) && +value >= min ? +value : value;
   };
   const city = clean(params.get('origin') || '');
   const origin = departureCities.find(c => cityKey(c) === cityKey(city)) ||
@@ -436,7 +446,7 @@ function childAgeFields(box, kids, initial, onDone) {
   const id = 'child-ages-' + ++childAgeSequence;
   box.classList.add('child-ages');
   box.innerHTML = '<legend></legend><div class="age-fields"></div>' +
-    '<small>Если ребёнку меньше года, укажите 0.</small><div class="age-error" role="alert"></div>';
+    '<small></small><div class="age-error" role="alert"></div>';
   const legend = box.querySelector('legend');
   const fields = box.querySelector('.age-fields');
   const hint = box.querySelector('small');
@@ -444,7 +454,15 @@ function childAgeFields(box, kids, initial, onDone) {
   hint.id = id + '-hint';
   error.id = id + '-error';
   const inputs = [];
-  const when = box.dataset.childAges === 'stay' ? 'заезда' : 'вылета';
+  let when;
+  function setTour(isTour) {
+    when = isTour ? 'вылета' : 'заезда';
+    hint.textContent = isTour
+      ? 'До года укажите 0. Для детей 16–17 лет цену уточнит менеджер.'
+      : 'Если ребёнку меньше года, укажите 0.';
+    resize(inputs.length);
+    if (inputs.length === 1) inputs[0].setAttribute('aria-label', legend.textContent);
+  }
   const invalid = 'Укажите возраст цифрами от 0 до 17.';
 
   function warn(input, message = '') {
@@ -517,12 +535,60 @@ function childAgeFields(box, kids, initial, onDone) {
     inputs[index].focus();
     return null;
   }
+  setTour(box.dataset.childAges !== 'stay');
   resize(kids);
   childAgeValues(initial, kids)?.forEach((age, index) => {
     inputs[index].value = age;
     inputs[index].oninput();
   });
-  return { resize, read };
+  return { resize, read, setTour };
+}
+
+// Shared by the tour planner and hotel enquiry form. A change of mode never
+// silently reduces the party selected for an accommodation-only enquiry.
+function partyInputs(form, initial, ages) {
+  const { adults, kids } = form.elements;
+  const hint = form.querySelector('[data-party-limit]');
+  const submit = form.querySelector('[type=submit]');
+  const tour = () => !form.elements.mode || form.elements.mode.value === 'tour';
+  const counters = [adults, kids].map(field => {
+    field.value = initial[field.name];
+    const [less, more] = field.parentElement.querySelectorAll('button');
+    const min = Number(field.min);
+    const change = amount => {
+      const current = field.valueAsNumber;
+      const next = Number.isInteger(current) ? Math.max(min, current + amount) : min;
+      if (next >= min && (amount < 0 || next <= Number(field.max))) field.value = next;
+      sync();
+    };
+    less.onclick = () => change(-1);
+    more.onclick = () => change(1);
+    field.oninput = sync;
+    return () => {
+      field.max = tour() ? tourPartyLimits[field.name] : 99;
+      const n = field.valueAsNumber;
+      const valid = /^\d+$/.test(field.value) && Number.isInteger(n) && n >= min && n <= Number(field.max);
+      field.setCustomValidity(valid ? '' : 'Введите целое число от ' + min + ' до ' + field.max + '.');
+      field.setAttribute('aria-invalid', String(!valid));
+      less.disabled = !Number.isInteger(n) || n <= min;
+      more.disabled = n >= Number(field.max);
+      if (field === kids) {
+        if (valid) ages.resize(n);
+        else form.querySelector('[data-child-ages]').hidden = true;
+      }
+      return valid;
+    };
+  });
+  function sync() {
+    const valid = counters.map(update => update()).every(Boolean);
+    hint.hidden = !tour() && valid;
+    hint.textContent = (valid ? '' : 'Измените состав. ') + (tour() ? tourPartyHint : 'До 99 взрослых и до 99 детей.');
+    hint.classList.toggle('is-invalid', !valid);
+    submit.disabled = !valid;
+    return valid;
+  }
+  sync();
+  return sync;
 }
 
 // The directory remains usable before the feed arrives and without a connection.
@@ -868,7 +934,8 @@ function initBooking(book) {
         <button aria-label="Увеличить — ${label}">${icon('plus')}</button>
       </div></div>`,
         )
-        .join('') + (mode === 'tour' ? '<fieldset data-child-ages hidden></fieldset>' : '') +
+        .join('') + (mode === 'tour' ? '<div data-party-limit>' + tourPartyHint +
+          '</div><fieldset data-child-ages hidden></fieldset>' : '') +
           '<button class="btn done">Готово</button>',
     );
     const box = find('[data-child-ages]');
@@ -876,10 +943,11 @@ function initBooking(book) {
     dialog.querySelectorAll('.counter').forEach((counter, i) => {
       const [key, , min] = labels[i];
       const [minus, plus] = counter.querySelectorAll('button');
+      const max = mode === 'tour' ? tourPartyLimits[key] : 99;
       function change(amount) {
-        draft[key] = Math.max(min, Math.min(99, draft[key] + amount));
+        draft[key] = Math.max(min, Math.min(max, draft[key] + amount));
         minus.disabled = draft[key] === min;
-        plus.disabled = draft[key] === 99;
+        plus.disabled = draft[key] === max;
         counter.querySelector('b').textContent = draft[key];
         if (ages && key === 'kids') ages.resize(draft.kids);
       }
@@ -977,7 +1045,8 @@ function initBooking(book) {
     event.preventDefault();
     const s = state[mode];
     if (mode === 'tour' && window.plannerLink) {
-      if (s.start && s.start < today()) return edit('dates');
+      if (!tourPartyAllowed(s)) return edit('guests');
+      if (s.start && s.start < firstTourDay()) return edit('dates');
       rememberTourAges(s);
       location.assign(window.plannerLink(s));
       return;
@@ -995,7 +1064,9 @@ function calendar(mode, saved, show, find, commit) {
   const stay = mode === 'stay';
   const visa = mode === 'visa';
   const air = mode === 'air';
-  const firstDay = today();
+  const tour = mode === 'tour' || departure;
+  const currentDay = today();
+  const firstDay = tour ? firstTourDay() : currentDay;
   const expired = saved.start && saved.start < firstDay;
   let start = expired ? null : saved.start;
   let end = expired ? null : saved.end;
@@ -1062,7 +1133,7 @@ function calendar(mode, saved, show, find, commit) {
       button.disabled = day < firstDay;
       button.setAttribute('aria-label', displayDate(day, true));
       button.setAttribute('aria-pressed', String(selected));
-      if (day === firstDay) button.setAttribute('aria-current', 'date');
+      if (day === currentDay) button.setAttribute('aria-current', 'date');
       if (selected) button.className = 'selected';
       else if (end && day > start && day < end) button.className = 'range';
       button.tabIndex = day === cursor ? 0 : -1;
@@ -1118,8 +1189,8 @@ function calendar(mode, saved, show, find, commit) {
     draw();
   };
   done.onclick = () => {
-    if (start && start < today()) {
-      hint.textContent = 'Дата уже прошла. Выберите другую дату.';
+    if (start && start < (tour ? firstTourDay() : today())) {
+      hint.textContent = tour ? 'Выберите вылет начиная с завтрашнего дня.' : 'Дата уже прошла. Выберите другую дату.';
       return;
     }
     commit({ start, end });

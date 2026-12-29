@@ -26,7 +26,7 @@
     const get = (key) => String(options[key] ?? query.get(key) ?? '').trim();
     const count = (key, fallback) => {
       const raw = get(key);
-      return /^\d{1,2}$/.test(raw) && (key === 'kids' || +raw > 0) ? Number(raw) : fallback;
+      return /^\d+$/.test(raw) && Number.isSafeInteger(+raw) && (key === 'kids' || +raw > 0) ? Number(raw) : fallback;
     };
     const start = isDate(get('start')) && get('start') >= today() ? get('start') : '';
     const end = start && isDate(get('end')) && get('end') > start ? get('end') : '';
@@ -80,7 +80,7 @@
       <div class="enq-counter">
         <button type="button" aria-label="Уменьшить — ${label}">${icon('minus')}</button>
         <input id="${id}-${name}" type="number" name="${name}"
-          inputmode="numeric" required min="${min}" max="99">
+          inputmode="numeric" required min="${min}" max="99" aria-describedby="${id}-party-limit">
         <button type="button" aria-label="Увеличить — ${label}">${icon('plus')}</button>
       </div></div>`;
   }
@@ -134,6 +134,7 @@
           ${counter(id, 'adults', 'Взрослые', 1)}
           ${counter(id, 'kids', 'Дети', 0)}
         </div>
+        <div id="${id}-party-limit" data-party-limit role="status"></div>
         <fieldset data-child-ages="stay" hidden></fieldset>
         <div class="enq-field">Питание
           <select name="meal" data-picker="Питание" aria-label="Питание">
@@ -207,11 +208,18 @@
     skyPicker.place(fields.departure, { title: 'Город вылета', values: cities, symbol: 'pin' });
     window.refreshPicker(fields.meal);
     fields.mode.value = prefs.flight ? 'tour' : 'hotel';
+    const group = tourParty(tourPartyParams(prefs));
+    const maxKids = prefs.flight ? tourPartyLimits.kids : 99;
+    const ageFields = childAgeFields(find('[data-child-ages]'), prefs.kids <= maxKids ? prefs.kids : 0,
+      options.ages || group.ages, () => form.requestSubmit());
+    const syncCounts = partyInputs(form, prefs, ageFields);
     const syncMode = () => {
       const noFlight = fields.mode.value === 'hotel';
       fields.departure.closest('.enq-field').hidden = noFlight;
       fields.departure.disabled = noFlight;
       window.refreshPicker(fields.departure);
+      ageFields.setTour(!noFlight);
+      syncCounts();
     };
     form.querySelectorAll('[name="mode"]').forEach((radio) => (radio.onchange = syncMode));
     syncMode();
@@ -241,29 +249,6 @@
     };
     syncDates();
 
-    // Ages stay in this tab. Never add them to links between hotel pages.
-    const group = tourParty(tourPartyParams(prefs));
-    const ageFields = childAgeFields(find('[data-child-ages]'), prefs.kids,
-      options.ages || group.ages, () => form.requestSubmit());
-    for (const field of [fields.adults, fields.kids]) {
-      const [less, more] = field.parentElement.querySelectorAll('button');
-      field.value = prefs[field.name];
-      const syncCount = () => {
-        less.disabled = Number(field.value) <= Number(field.min);
-        more.disabled = Number(field.value) >= Number(field.max);
-        if (field === fields.kids && field.validity.valid) ageFields.resize(Number(field.value));
-      };
-      field.oninput = syncCount;
-      less.onclick = () => {
-        field.stepDown();
-        syncCount();
-      };
-      more.onclick = () => {
-        field.stepUp();
-        syncCount();
-      };
-      syncCount();
-    }
     fields.amount.oninvalid = () => (find('.enq-more').open = true);
 
     function syncPreview() {
@@ -289,7 +274,7 @@
     form.onsubmit = (event) => {
       event.preventDefault();
       if (start.value && start.value < today()) return dates.click();
-      if (!form.reportValidity()) return;
+      if (!syncCounts() || !form.reportValidity()) return;
       const ages = ageFields.read();
       if (ages === null) return;
       if (planning) {

@@ -1147,6 +1147,22 @@ body:has(dialog[open]) {
   min-width: 22px;
   text-align: center;
 }
+[data-party-limit] {
+  color: var(--letter);
+  background: var(--soft);
+  font-size: .86rem;
+  font-weight: 580;
+  line-height: 1.45;
+  padding: 10px 13px;
+  border-radius: 12px;
+}
+[data-party-limit].is-invalid {
+  color: #962c16;
+  background: #fff1ec;
+}
+.counter input[aria-invalid='true'], .enq-counter input[aria-invalid='true'] {
+  color: #962c16;
+}
 .entry-error {
   color: #a02b16;
   margin-bottom: 12px;

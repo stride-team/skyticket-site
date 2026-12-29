@@ -31,7 +31,7 @@
     if (t.q) q.set('q', t.q);
     if (t.q && t.country && t.exactHotel) q.set('exactHotel', '1');
     for (const star of t.stars || []) if (/^[1-5]$/.test(star)) q.append('stars', star);
-    if (valid(t.start) && t.start >= today()) {
+    if (valid(t.start) && t.start >= firstTourDay()) {
       q.set('from', t.start);
       q.set('to', t.start);
       if (valid(t.end) && t.end > t.start) {
@@ -60,7 +60,7 @@
     params.delete('exactHotel');
     params.delete('destination');
     params.set('days', soon);
-    const first = today(),
+    const first = firstTourDay(),
       last = shift(first, soon - 1);
     for (const a of all(hotHome, '.hp-all')) a.href = link('/goryashchie-tury/', params);
     for (const a of all(hotHome, '[data-route]')) {
@@ -150,13 +150,13 @@
       box.innerHTML = `<div><a class="link">${icon('left')} Назад к турам</a><span></span></div><a class="btn">${icon('search')}Поиск туров с этим отелем</a>`;
       one(box, '.link').href = link(catalogPath, p);
       const [a, b] = [p.get('from'), p.get('to')];
-      const dates = valid(a) && valid(b) && b >= a && a >= today() ? period(a, b) : 'Даты гибкие';
+      const dates = valid(a) && valid(b) && b >= a && a >= firstTourDay() ? period(a, b) : 'Даты гибкие';
       const m = between(p.get('min'), 1, 365, 1);
       const max = between(p.get('max'), m, 365, 365);
       one(box, 'span').textContent = [
         dates,
         m === 1 && max === 365 ? 'Любая длительность' : nights(m, max),
-        party({ adults: between(p.get('adults'), 1, 99, 2), kids: between(p.get('kids'), 0, 99, 0) }),
+        party(tourParty(p)),
       ].join(' · ');
       p.set('hotel', activeHotel.id);
       one(box, '.btn').href = link(catalogPath, p);
@@ -198,7 +198,7 @@
     node.value = [...node.options].some((o) => o.value === v) ? v : '';
   };
   function readPlan(params) {
-    const first = today();
+    const first = firstTourDay();
     let from = params.get('from'),
       to = params.get('to');
     const days = [3, 7, 14].includes(+params.get('days')) ? +params.get('days') : 0;
@@ -575,12 +575,12 @@
         renderDates();
       });
     one(form, '.month').insertAdjacentHTML('beforebegin',
-      '<div class="pl-presets"><button type="button" data-week="0">Сегодня</button><button type="button" data-week="1">Завтра</button><button type="button" data-week="7">Ближайшие 7 дней</button></div>');
+      '<div class="pl-presets"><button type="button" data-week="1">Завтра</button><button type="button" data-week="3">3 дня</button><button type="button" data-week="7">7 дней</button><button type="button" data-week="14">14 дней</button></div>');
     for (const preset of all(form, '[data-week]')) {
       preset.onclick = () => {
         const n = +preset.dataset.week;
-        const start = n === 1 ? shift(today(), 1) : today();
-        setRange(start, n === 7 ? shift(start, 6) : null);
+        const start = firstTourDay();
+        setRange(start, n > 1 ? shift(start, n - 1) : null);
       };
     }
   }
@@ -626,14 +626,16 @@
   function editGuests() {
     const counter = (key, label, min) => `<div class="counter"><span>${label}</span><div>
       <button type="button" aria-label="Уменьшить — ${label}">${icon('minus')}</button>
-      <input name="${key}" type="number" min="${min}" max="99" aria-label="${label}" inputmode="numeric" required>
+      <input name="${key}" type="number" min="${min}" max="${tourPartyLimits[key]}" aria-label="${label}" aria-describedby="pl-party-limit" inputmode="numeric" required>
       <button type="button" aria-label="Увеличить — ${label}">${icon('plus')}</button>
     </div></div>`;
     dialog(
       'Туристы',
       `<div>${counter('adults', 'Взрослые', 1)}${counter('kids', 'Дети', 0)}</div>
+      <div id="pl-party-limit" data-party-limit role="status"></div>
       <fieldset data-child-ages hidden></fieldset>${applyButton}`,
       () => {
+        if (!syncCounts()) return false;
         const ages = ageFields.read();
         if (ages === null) return false;
         Object.assign(plan, { adults: +a.value, kids: +k.value, ages });
@@ -642,20 +644,9 @@
       },
     );
     const { adults: a, kids: k } = form.elements;
-    const ageFields = childAgeFields(one(form, '[data-child-ages]'), plan.kids, plan.ages, () => form.requestSubmit());
-    for (const input of [a, k]) {
-      input.value = plan[input.name];
-      const [minus, plus] = all(input.closest('.counter'), 'button');
-      const update = () => {
-        minus.disabled = +input.value <= +input.min;
-        plus.disabled = +input.value >= +input.max;
-        if (input === k && input.validity.valid) ageFields.resize(+input.value);
-      };
-      minus.onclick = () => { input.stepDown(); update(); };
-      plus.onclick = () => { input.stepUp(); update(); };
-      input.oninput = update;
-      update();
-    }
+    const initialKids = plan.kids <= tourPartyLimits.kids ? plan.kids : 0;
+    const ageFields = childAgeFields(one(form, '[data-child-ages]'), initialKids, plan.ages, () => form.requestSubmit());
+    const syncCounts = partyInputs(form, plan, ageFields);
   }
   get('[data-open=dates]').onclick = editDates;
   get('[data-open=nights]').onclick = editNights;
@@ -992,6 +983,7 @@
     const total = get('[data-total]');
     const summary = get('[data-live-summary]');
     const heading = groups.length ? hotelLabel(groups.length) : quotes.busy ? 'Ищем туры' :
+      quotes.invalidParty ? 'Уточните состав группы' :
       quotes.action === 'guests' ? 'Расчёт для семьи' : quotes.failed || quotes.incomplete ? 'Цены временно недоступны' :
       unavailable && !liveFetchFailed ? 'Туры с ценами' : 'Туры не найдены';
     if (total.textContent !== heading) total.textContent = heading;
@@ -1312,6 +1304,25 @@
     run.cached = new Set();
     const incomplete = new Set();
     const parts = new Map();
+    const answered = new Set();
+    // Check the whole matching cache independently of the two live workers.
+    // Even a final empty result outranks a late response from this snapshot.
+    function preview(queries) {
+      if (!run.overview || !tourQuotes.reserve || !queries.length) return;
+      tourQuotes.reserve(queries, signal).then(saved => {
+        if (quotes !== run || signal.aborted) return;
+        const active = new Set(run.queries.map(q => q.country));
+        let changed = false;
+        for (const [name, rows] of saved) {
+          if (!active.has(name) || answered.has(name) || !rows.length) continue;
+          if (accept(name, rows)) {
+            run.cached.add(name);
+            changed = true;
+          }
+        }
+        if (changed) renderLive(true, true);
+      }).catch(() => {}); // Live prices remain independent of this optional read.
+    }
     function scheduleExpiry() {
       clearTimeout(run.expiry);
       if (!run.offers.length) return;
@@ -1370,10 +1381,12 @@
       try {
         const rows = await tourQuotes.search(query, signal, partial => {
           if (signal.aborted) return;
+          answered.add(name);
           run.cached.delete(name);
           if (accept(name, partial)) renderLive(true, true);
         }, info => { result = info; });
         if (signal.aborted) return;
+        answered.add(name);
         if (result.incomplete) incomplete.add(name);
         else incomplete.delete(name);
         if (result.cached) {
@@ -1421,6 +1434,7 @@
     run.resume = pump;
     function start(queries) {
       if (!queries.length) return;
+      preview(queries);
       run.busy = true;
       run.queue.push(...queries);
       clearTimeout(run.waiting);
@@ -1525,7 +1539,7 @@
     invite.hidden = action === 'request' && !quotes.examples && !quotes.visiblePrice;
     quoteAction.hidden = !action;
     quoteAction.disabled = action === 'retry' && cooling;
-    quoteAction.textContent = ({ guests: 'Указать возраст', country: 'Выбрать страну',
+    quoteAction.textContent = ({ guests: quotes.invalidParty ? 'Изменить состав' : 'Указать возраст', country: 'Выбрать страну',
       dates: 'Изменить даты', nights: 'Изменить ночи', retry: 'Повторить поиск', request: 'Запросить подбор' })[action] || '';
     quoteAction.onclick = () => {
       if (action === 'retry') { quotes.retry(); renderLive(true, true); }
@@ -1569,7 +1583,7 @@
     if (lastOptions !== quotes.offers) updateLiveOptions();
     const quoted = quotes.offers.filter(offer => validLive(offer, now, first));
     const examples = !group().standard && !quoted.length;
-    const available = visibleOffers(quoted, now, first);
+    const available = quotes.invalidParty ? [] : visibleOffers(quoted, now, first);
     const coverage = one(live, '[data-live-coverage]');
     const lastDeparture = plan.to && group().standard
       ? available.reduce((last, offer) => (!country.value || offer.country === country.value) && offer.departureDate > last
@@ -1794,7 +1808,7 @@
     button('nights').textContent = min === 1 && max === 365 ? 'Любое' : lengths(min, max);
     button('guests').textContent = party(plan);
     $all('[data-days]').forEach((b) =>
-      b.setAttribute('aria-pressed', String(from === today() && to === shift(today(), +b.dataset.days - 1))),
+      b.setAttribute('aria-pressed', String(from === firstTourDay() && to === shift(from, +b.dataset.days - 1))),
     );
     active();
     renderLive(keep);
@@ -1851,8 +1865,8 @@
   $all('[data-days]').forEach(
     (b) =>
       (b.onclick = () => {
-        plan.from = today();
-        plan.to = shift(today(), +b.dataset.days - 1);
+        plan.from = firstTourDay();
+        plan.to = shift(plan.from, +b.dataset.days - 1);
         renderDates();
       }),
   );
@@ -1879,6 +1893,7 @@
   search.onsubmit = (e) => {
     e.preventDefault();
     if (!canSend()) return;
+    if (!tourPartyAllowed(plan)) return editGuests();
     quotes.retry?.();
     render();
     showResults();
