@@ -65,7 +65,7 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
     const key = (country, name) => country + '/' + cityKey(tourHotelName(name));
     const curated = new Set(stays.map(h => key(h.country, h.name)));
     const byHotel = new Map();
-    for (const row of rows) {
+    for (const row of rows.concat(reserveHotels())) {
       const id = key(row.country, row.hotel);
       if (curated.has(id)) continue;
       const item = byHotel.get(id) || { cities:new Set(), stars:0, photo:'' };
@@ -481,7 +481,7 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
       count.scrollIntoView({ block: 'center' });
     };
     setCountries(countries);
-    note.textContent = 'Загружаем отели из каталога туров…';
+    note.textContent = 'Загружаем справочник отелей…';
     hydrate();
     expand(checks.some((c) => c.checked));
     render();

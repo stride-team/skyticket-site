@@ -180,16 +180,46 @@ function displayRange({ start, end }, year = false) {
 const tourFeedOrigin = () => document.querySelector('meta[name="tour-feed-origin"]').content;
 const tourFeedURL = () => tourFeedOrigin() + '/data/tourvisor.json';
 
-// Coalesce simultaneous reads without retaining a failed or stale response.
-let pendingFeed;
+// The searchable hotel directory is independent of inventory and never carries a quote.
+let pendingFeed, hotelDirectory = [];
+function reserveHotels() { return hotelDirectory; }
+async function readCatalog(url, timeout) {
+  const response = await fetch(url, {cache:'no-cache',signal:AbortSignal.timeout(timeout)});
+  if (!response.ok) throw Error('Catalog unavailable');
+  const data = await response.json();
+  if (!Array.isArray(data?.offers)) throw Error('Invalid catalog');
+  return data;
+}
+async function combinedCatalog() {
+  const backupURL = '/api/tour-catalog';
+  let usingMirror = false;
+  const [primary, reserve] = await Promise.all([
+    readCatalog(tourFeedURL(), 5500).catch(() => {
+      usingMirror = true;
+      return readCatalog(backupURL + '?mode=prices', 4200);
+    }).catch(() => null),
+    readCatalog(backupURL, 4500).catch(() => null),
+  ]);
+  if (Array.isArray(reserve?.hotels)) {
+    hotelDirectory = reserve.hotels.filter(h => typeof h?.country === 'string' && typeof h.hotel === 'string' &&
+      h.hotel.trim() && h.hotel.length <= 120 && !/[<>]/.test(h.hotel))
+      .map(({country,hotel,destination,hotelStars,image,description}) =>
+        ({country,hotel,destination,hotelStars,image,description}));
+  }
+  if (!primary && !reserve) throw Error('Catalog unavailable');
+  if (!primary) return {sources:reserve.sources,offers:[]};
+  // A full mirror already includes the reserve. Never reintroduce a price
+  // from another revision or a pending offer hidden by the current feed.
+  if (usingMirror || !reserve?.offers.length || primary.generatedAt !== reserve.generatedAt) return primary;
+  const eligible = new Set((Array.isArray(primary.sources) ? primary.sources : [])
+    .filter(s => s?.status === 'error' || s?.status === 'partial').map(s => s.id));
+  const known = new Set(primary.offers.map(o => o?.id));
+  if (Array.isArray(primary.pendingOffers)) for (const row of primary.pendingOffers) known.add(row?.id);
+  const extras = reserve.offers.filter(o => eligible.has(o?.sourceId) && !known.has(o.id));
+  return extras.length ? {...primary,offers:primary.offers.concat(extras)} : primary;
+}
 function loadTourFeed() {
-  pendingFeed ??= fetch(tourFeedURL(), { cache: 'no-cache', signal: AbortSignal.timeout(12000) })
-    .then(async response => {
-      if (!response.ok) throw Error('Tourvisor feed unavailable');
-      const data = await response.json();
-      if (!Array.isArray(data?.offers)) throw Error('Invalid Tourvisor feed');
-      return data;
-    }).finally(() => { pendingFeed = undefined; });
+  pendingFeed ??= combinedCatalog().finally(() => { pendingFeed = undefined; });
   return pendingFeed;
 }
 
@@ -240,6 +270,8 @@ function tourResorts({ country, destination, resorts }) {
 
 function tourvisorPhoto(value) {
   const prefix = tourFeedOrigin() + '/data/tourvisor-images/';
+  if (typeof value === 'string' && prefix.startsWith('https://tours-feed.stride.kg/'))
+    value = value.replace('https://ohayo.stride.kg/data/tourvisor-images/',prefix);
   return typeof value === 'string' && value === value.trim() && value.startsWith(prefix) &&
     /^[a-f0-9]{64}\.jpg$/.test(value.slice(prefix.length)) ? value : '';
 }
@@ -515,6 +547,7 @@ function bookingPlaces(feed, rows = feed ? tourFeedOffers(feed) : [], countries 
     if (!hotels.has(key)) hotels.set(key, { label, hotel:label, country, city:cities[0] || '', match:cityKey(label) });
   }
   for (const offer of rows) add(offer.country, offer.hotel, tourResorts(offer));
+  for (const offer of reserveHotels()) add(offer.country, offer.hotel, tourResorts(offer));
   if (typeof skyTicketHotels !== 'undefined') {
     for (const item of skyTicketHotels) add(item.country, item.name, item.resort ? [item.resort] : []);
   }

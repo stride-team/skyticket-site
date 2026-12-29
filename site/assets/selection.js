@@ -371,11 +371,7 @@ const tourSelection = (() => {
 
     async function checkFeed(signal) {
       try {
-        const response = await fetch(tourFeedURL(), {
-          cache: 'no-cache', signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
-        });
-        if (!response.ok) throw new Error('Tour feed unavailable');
-        const result = await response.json();
+        const result = await loadTourFeed();
         if (!signal.aborted) feed = Array.isArray(result?.offers) ? result : null;
       } catch {
         if (!signal.aborted) feed = null;

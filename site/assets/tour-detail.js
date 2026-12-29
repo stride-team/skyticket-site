@@ -476,10 +476,7 @@
         render(offer);
         return;
       }
-      const response = await fetch(tourFeedURL(), { cache: 'no-cache', signal: AbortSignal.timeout(12_000) });
-      if (!response.ok) throw new Error('Tour catalog request failed');
-      const result = await response.json();
-      if (!Array.isArray(result.offers)) throw new Error('Tour catalog response is invalid');
+      const result = await loadTourFeed();
       const pending = Array.isArray(result.pendingOffers) ? result.pendingOffers.find(offer => offer?.id === id) : null;
       const selected = result.offers.find(offer => offer?.id === id);
       const offer = pending ? parseOffer(pending, true) : selected && parseOffer(selected);
