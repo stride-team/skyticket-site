@@ -24,11 +24,7 @@
       if (!places.has(name)) places.set(name, { name, dates: new Set(), resorts: new Map() });
       return places.get(name);
     }
-    for (const source of Array.isArray(feed.sources) ? feed.sources : []) {
-      if (typeof source?.id !== 'string' || !source.id.startsWith('tourvisor:')) continue;
-      const name = source.id.slice('tourvisor:'.length);
-      if (/^\p{L}[\p{L}\p{M} '’.-]{0,74}$/u.test(name)) add(name);
-    }
+    for (const name of tourFeedCountries(feed)) add(name);
     for (const offer of tourFeedOffers(feed)) {
       const place = add(offer.country);
       place.dates.add(offer.departureDate);

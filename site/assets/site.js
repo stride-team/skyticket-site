@@ -187,6 +187,16 @@ function loadTourFeed() {
   return pendingFeed;
 }
 
+function tourFeedCountries({ sources }) {
+  const names = new Set();
+  for (const source of Array.isArray(sources) ? sources : []) {
+    if (typeof source?.id !== 'string' || !source.id.startsWith('tourvisor:')) continue;
+    const name = source.id.slice('tourvisor:'.length);
+    if (/^\p{L}[\p{L}\p{M} '’.-]{0,74}$/u.test(name)) names.add(name);
+  }
+  return [...names];
+}
+
 function tourFeedOffers({ offers, pendingOffers }) {
   const held = new Set(Array.isArray(pendingOffers) ? pendingOffers.map(o => o?.id) : []);
   const first = today(), now = Date.now();

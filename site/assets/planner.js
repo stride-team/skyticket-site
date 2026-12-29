@@ -230,7 +230,7 @@
       resort.append(group);
     }
     if (selectedCountry && selected && !currentName) {
-      resort.add(new Option(selected + ' — нет актуальных туров', selected));
+      resort.add(new Option(selected, selected));
     }
     setSelect(resort, currentName || selected);
   }
@@ -753,6 +753,7 @@
       : total;
   }
   let liveOffers;
+  let sourceCountries = [], lastOptions, updateLiveOptions;
   let liveFetchFailed = false;
   function currentLiveOffer(offer) {
     const now = Date.now();
@@ -1114,6 +1115,7 @@
     const allCountries = !country.value && !pendingCountry;
     const checking = 'Проверяем цены' + (quotes.checking ? ' · ' + quotes.checking : '') + '.';
     const context = priced ? (allCountries ? 'Популярные направления — ОАЭ и Египет.' : '') :
+      !quotes.examples ? '' :
       quotes.reason ? 'Показываем примеры туров.' :
       quotes.busy ? 'Пока можно посмотреть отели.' :
       'Это примеры туров. Менеджер уточнит размещение, вылет и цену для вас.';
@@ -1169,7 +1171,7 @@
     const maxPrice = budgetLimit();
     const requestedResort = resort.value || pendingResort;
     syncQuotes();
-    renderQuoteNote();
+    if (lastOptions !== quotes.offers && (liveOffers || quotes.offers.length)) updateLiveOptions();
     const quoted = quotes.offers.filter(offer => validLive(offer, now, first));
     const examples = !group().standard && !quoted.length;
     const available = quoted.length ? quoted : (liveOffers || []).filter(offer => validLive(offer, now, first));
@@ -1206,6 +1208,8 @@
       selectedOrder || (nearby || !params().size ? 'date' : 'price');
     renderFields();
     const groups = groupLiveOffers(selection.offers, order.value);
+    quotes.examples = examples && groups.length > 0;
+    renderQuoteNote();
     renderLiveChanges(nearby ? liveChanges(groups, plan) : []);
     if (nearby) coverage.hidden = true;
     list.replaceChildren();
@@ -1233,8 +1237,12 @@
     pageControls(pages);
     status.hidden = !!groups.length;
     if (quotes.busy && !groups.length) get('[data-total]').textContent = 'Ищем туры';
+    else if (!groups.length && quotes.action === 'guests') get('[data-total]').textContent = 'Расчёт для семьи';
+    else if (!groups.length && quotes.failed && !quoted.length) get('[data-total]').textContent = 'Цена по запросу';
     status.textContent = unavailable && !liveFetchFailed ? 'Загружаем предложения…' :
       quotes.busy ? 'Ищем варианты для вашей группы…' :
+      quotes.action === 'guests' ? '' :
+      quotes.failed && !quoted.length ? 'Менеджер уточнит стоимость для вашей группы.' :
       legacyFeatures.length ? 'В каталоге нет данных об этих удобствах. Уберите фильтр или уточните варианты у менеджера.' :
       ['Только прямой', 'С пересадкой'].includes(flight.value) ?
         'В каталоге нет данных для выбранного типа перелёта. Уберите фильтр или уточните рейс у менеджера.' :
@@ -1257,19 +1265,25 @@
       if (liveOffers !== undefined) updateLiveOptions();
       render(true);
     });
-    function updateLiveOptions() {
+    updateLiveOptions = () => {
       const now = Date.now();
       const first = today();
-      const fresh = liveOffers.filter((offer) => validLive(offer, now, first));
+      lastOptions = quotes.offers;
+      const active = quotes.offers.filter(o => validLive(o, now, first));
+      const catalog = (liveOffers || []).filter(o => validLive(o, now, first));
+      const fresh = active.length ? active : catalog;
       const choices = (values) => [...new Set(values)].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ru'));
       const refreshSelect = (select, values, selected) => {
         select.replaceChildren(select.options[0], ...choices(values).map((name) => new Option(name, name)));
         if (selected && ![...select.options].some((option) => option.value === selected)) {
-          select.add(new Option(selected + ' — нет актуальных туров', selected));
+          select.add(new Option(selected, selected));
         }
         select.value = selected;
       };
-      refreshSelect(country, fresh.map((offer) => offer.country), country.value || pendingCountry || '');
+      // A destination without two-person fares can still return a family or solo price.
+      const countries = group().standard ? [] : sourceCountries;
+      refreshSelect(country, [...countries, ...catalog.map(o => o.country), ...active.map(o => o.country)],
+        country.value || pendingCountry || '');
       refreshSelect(meal, fresh.map(tourvisorMealName), meal.value || pendingMeal || '');
       refreshSelect(flight, fresh.map((offer) => tourvisorFlightName(offer.flight)), flight.value);
       const selected = resort.value || pendingResort;
@@ -1280,7 +1294,7 @@
       }
       updateResorts(selected);
       if (modal.open) refreshPicker?.();
-    }
+    };
     let expiryTimer;
     let nextExpiry = Infinity;
     function scheduleLiveExpiry() {
@@ -1309,13 +1323,10 @@
       lastAttempt = Date.now();
       try {
         const feed = await loadTourFeed();
-        const { sources } = feed;
+        sourceCountries = tourFeedCountries(feed);
         liveOffers = tourFeedOffers(feed);
         if (pendingDestination) {
-          const fromFeed = Array.isArray(sources) ? sources
-            .filter((source) => typeof source?.id === 'string' && source.id.startsWith('tourvisor:'))
-            .map((source) => source.id.slice('tourvisor:'.length)) : [];
-          const countryName = fromFeed.concat(liveOffers.map((offer) => offer.country))
+          const countryName = sourceCountries.concat(liveOffers.map((offer) => offer.country))
             .find((name) => cityKey(name) === cityKey(pendingDestination));
           if (countryName) {
             pendingCountry = countryName;
