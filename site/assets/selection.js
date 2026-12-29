@@ -253,24 +253,25 @@ const tourSelection = (() => {
 
     function picture(card, data, name) {
       const img = first(card, 'img');
-      const photo = model.isQuote(data) ? tourQuotePhoto(data.image) : tourvisorPhoto(data.image);
+      const photos = hotelPhotosFor(data);
       const destination = pictures.get(data.country);
       const fallback = '/assets/wing.webp';
       const caption = first(card, '[data-caption]');
-      const url = photo || destination || fallback;
-      if (img.dataset.source === url) return;
-      img.dataset.source = url;
-      const use = src => {
-        caption.hidden = src === photo;
-        caption.textContent = src === fallback ? 'Иллюстрация поездки' : 'Иллюстрация направления';
-        img.alt = src === photo ? name : '';
+      const sources = [...new Set([...photos, destination, fallback].filter(Boolean))];
+      const key = JSON.stringify([name, ...sources]);
+      if (img.dataset.source === key) return;
+      img.dataset.source = key;
+      let index = 0;
+      const next = () => {
+        const src = sources[index++];
+        const actual = photos.includes(src);
+        caption.hidden = actual;
+        caption.textContent = actual ? '' : src === fallback ? 'Иллюстрация поездки' : 'Иллюстрация направления';
+        img.alt = actual ? name : '';
+        img.onerror = index < sources.length ? next : null;
         img.src = src;
       };
-      img.onerror = () => {
-        const src = img.getAttribute('src');
-        if (src !== fallback) use(src === photo && destination ? destination : fallback);
-      };
-      use(url);
+      next();
     }
 
     function showCard(card, { item, offer, status }) {

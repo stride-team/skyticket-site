@@ -65,10 +65,16 @@
   }
 
   function photoURLs(offer, isQuote) {
-    const urls = [offer.image, ...(Array.isArray(offer.images) ? offer.images : [])];
-    const extra = hotelReference(offer);
-    return [...new Set(urls.map(src => tourvisorPhoto(src) || (isQuote && tourQuotePhoto(src))).filter(Boolean)
-      .concat(extra ? hotelImageURLs(extra) : []))];
+    // Prepared pair fares carry the same original Tourvisor URLs as quotes.
+    // For a standard feed, keep the mirror-only rule for its own pictures.
+    const images = Array.isArray(offer.images) ? offer.images.slice(0, 24) : [];
+    const row = isQuote || offer.prepared === true ? { ...offer, images } :
+      { ...offer, image: tourvisorPhoto(offer.image), images: images.map(tourvisorPhoto) };
+    if (images.length <= 12) return hotelPhotosFor(row);
+    // The shared validator reads 12 slides at a time. Keep all 24 original
+    // slides ahead of any matching directory photos.
+    const rest = hotelPhotosFor({ ...row, image: '', images: row.images.slice(12) });
+    return [...new Set(hotelImageURLs(row).concat(rest))];
   }
 
   // A free-form service list may include exclusions. Only separate, explicit
