@@ -1305,6 +1305,7 @@
     const incomplete = new Set();
     const parts = new Map();
     const answered = new Set();
+    const attempted = new Set();
     const countryUntil = new Map();
     let providerUntil = 0;
     // Check the whole matching cache independently of the two live workers.
@@ -1451,6 +1452,7 @@
           break;
         }
         const query = run.queue.shift();
+        attempted.add(query.country);
         run.pending.add(query.country);
         if (++launches >= 2) nextStart = Date.now() + 250;
         void checkCountry(query);
@@ -1471,13 +1473,14 @@
       run.timer = setTimeout(pump, 0);
     }
     function prioritize(queue) {
-      // A return from a card has priority over the general ordering. Start
-      // known fast destinations first, then include every other source.
+      // On manual resume, check every untouched country before retrying any
+      // failures. A cache preview alone does not count as a live search.
       const back = tourToRestore && history.state?.liveCountry;
       const rank = q => q.country === back ? 0 : q.country === 'ОАЭ' ? 1 :
         q.country === 'Египет' ? 2 : run.feed.destinations.has(q.country) ? 3 : 4;
       // Feed volume is a scheduling hint only. It never supplies a party price.
-      return queue.sort((a,b) => rank(a) - rank(b) ||
+      return queue.sort((a,b) => Number(attempted.has(a.country)) - Number(attempted.has(b.country)) ||
+        rank(a) - rank(b) ||
         (run.feed.destinations.get(b.country) || 0) - (run.feed.destinations.get(a.country) || 0));
     }
     run.extend = queries => {
