@@ -123,22 +123,9 @@
     Arial,
     sans-serif;
 }
-.enq-field > input[type='date'] {
-  padding-inline: 7px;
-  letter-spacing: -0.035em;
-}
-.enq-field > input[type='date']::-webkit-date-and-time-value {
-  text-align: left;
-}
-.enq-field > input[type='date']::-webkit-calendar-picker-indicator {
-  cursor: pointer;
-  margin: 0;
-  padding: 1px;
-}
-.enq-field select {
-  cursor: pointer;
-  padding-right: 5px;
-}
+.enq-field .sky-picker { min-height: 49px; }
+.enq-field [data-enq-dates] { font-size: .96rem; }
+.enq-field .sky-value { text-wrap: balance; }
 .enq-card textarea {
   resize: vertical;
   font-weight: 550;
@@ -146,32 +133,31 @@
   line-height: 1.5;
 }
 .enq-stay {
-  margin-top: 4px;
-  color: var(--letter);
-  font-size: 0.82rem;
-  font-weight: 620;
+  gap: 4px;
+  flex-wrap: wrap;
 }
-.enq-stay button,
+.enq-stay span { color: var(--blue); }
 .enq-more summary,
 .enq-back {
   color: var(--blue);
   font-weight: 720;
 }
-.enq-stay button {
-  margin-block: -4px;
-  padding: 5px 0;
-}
 .enq-counter {
   display: grid;
-  grid-template-columns: 38px minmax(0, 1fr) 38px;
-  padding: 2px;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  border: 0;
+  padding: 0;
+  min-height: 44px;
 }
 .enq-counter button {
   color: var(--blue);
-  border-radius: 9px;
+  background: var(--soft);
+  border-radius: 50%;
+  aspect-ratio: 1;
+  align-self: center;
 }
 .enq-counter button:not(:disabled):hover {
-  background: var(--soft);
+  background: #dceeff;
 }
 .enq-counter .icon,
 .enq-more .icon,
@@ -185,6 +171,8 @@
   text-align: center;
   appearance: textfield;
   font-weight: 760;
+  border-radius: 9px;
+  outline-offset: 0;
 }
 .enq-counter input::-webkit-inner-spin-button,
 .enq-counter input::-webkit-outer-spin-button {
@@ -235,11 +223,10 @@
   min-height: 40px;
   font-size: 0.95rem;
 }
-@container (max-width: 278px) {
-  .enq-form .enq-pair:has(input[type='date']) {
-    grid-template-columns: minmax(0, 1fr);
-  }
+@container (max-width: 282px) {
   .enq-counter {
-    grid-template-columns: 32px minmax(0, 1fr) 32px;
+    grid-template-columns: 38px minmax(0, 1fr) 38px;
   }
+  .enq-field .sky-picker { padding-inline: 10px; gap: 6px; }
+  .enq-head h2 { font-size: 1.3rem; }
 }

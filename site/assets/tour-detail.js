@@ -36,16 +36,183 @@
   const draft = find('[data-tour-draft]');
   const send = find('[data-tour-send]');
   const recipient = new URL(send.href);
+  const gallery = find('[data-tour-gallery]');
+  const media = find('.tour-media');
   const image = find('[data-tour-image]');
-  const caption = find('[data-tour-image-caption]');
   const photoDialog = find('[data-tour-photo-dialog]');
   const largeImage = find('[data-tour-large-image]');
   const imageOpen = find('[data-tour-image-open]');
+  const missingPhoto = find('[data-tour-no-photo]');
+  const askPhoto = find('[data-tour-request-photo]');
+  const clarify = find('[data-tour-clarify]');
+  const albums = JSON.parse(find('[data-tour-albums]').dataset.tourAlbums);
+  let photos = [];
+  let photoIndex = 0;
+
+  function galleryPhotos(offer, albums) {
+    const normalize = label => clean(label).normalize('NFC').toLowerCase();
+    const matches = albums.filter(album =>
+      normalize(album.name) === normalize(offer.hotel) &&
+      normalize(album.country) === normalize(offer.country) &&
+      (!offer.stars || offer.stars === album.stars));
+    const shots = offer.images.map(src => ({ src, alt: offer.hotel }));
+    if (matches.length === 1) {
+      for (const photo of matches[0].photos) {
+        shots.push({ src: '/assets/' + photo.local, alt: photo.alt, credit: photo });
+      }
+    }
+    return shots;
+  }
+
+  function photoURLs(offer, isQuote) {
+    const urls = [offer.image, ...(Array.isArray(offer.images) ? offer.images : [])];
+    return [...new Set(urls.map(src => tourvisorPhoto(src) || (isQuote && tourQuotePhoto(src))).filter(Boolean))];
+  }
+
+  // A free-form service list may include exclusions. Only separate, explicit
+  // text fields for the selected party can answer these three questions.
+  function serviceDetails(offer, example) {
+    const rows = [
+      ['Багаж', offer.baggage],
+      ['Трансфер', offer.transfer],
+      ['Страховка', offer.insurance],
+    ].map(([label, value]) => [label, !example && typeof value === 'string' ? clean(value) : '']);
+    const missing = rows.filter(([, value]) => !value).map(([label]) => label.toLowerCase());
+    return { rows, questions: new Intl.ListFormat('ru').format(missing) };
+  }
+
+  function creditLine(node, credit) {
+    node.hidden = !credit;
+    node.replaceChildren();
+    if (!credit) return;
+    const link = (label, url) => {
+      const a = document.createElement('a');
+      a.textContent = label;
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      return a;
+    };
+    const source = 'https://commons.wikimedia.org/wiki/File:' + encodeURIComponent(credit.file.replaceAll(' ', '_'));
+    node.append(link(credit.alt, source), ' · ' + credit.by + ' · ', link(credit.license, credit.url),
+      ' · Wikimedia Commons. Размер и формат изменены.');
+  }
+
+  function failedPhoto(shot) {
+    const at = photos.indexOf(shot);
+    if (at < 0) return;
+    const focused = document.activeElement;
+    photos.splice(at, 1);
+    if (at < photoIndex || photoIndex === photos.length) photoIndex--;
+    setupThumbnails();
+    selectPhoto(Math.max(0, photoIndex));
+    if (focused && (!focused.isConnected || focused.closest('[hidden]'))) {
+      const target = photoDialog.open ? photoDialog.querySelector('.tour-dismiss') : photos.length ? imageOpen : askPhoto;
+      target.focus({ preventScroll: true });
+    }
+  }
+
+  function setupThumbnails() {
+    for (const rail of root.querySelectorAll('[data-tour-thumbs]')) {
+      rail.replaceChildren();
+      rail.hidden = photos.length < 2;
+      if (rail.hidden) continue;
+      photos.forEach((shot, index) => {
+        const thumb = document.createElement('button');
+        thumb.type = 'button';
+        thumb.setAttribute('aria-label', 'Фото ' + (index + 1) + ' из ' + photos.length + '. ' + shot.alt);
+        const pic = new Image();
+        pic.alt = '';
+        pic.loading = 'lazy';
+        pic.referrerPolicy = 'no-referrer';
+        pic.onerror = () => failedPhoto(shot);
+        pic.src = shot.src;
+        thumb.append(pic);
+        thumb.onclick = () => selectPhoto(index);
+        rail.append(thumb);
+      });
+    }
+  }
+
+  function selectPhoto(index) {
+    media.hidden = !photos.length;
+    missingPhoto.hidden = !!photos.length;
+    if (!photos.length) {
+      if (photoDialog.open) photoDialog.close();
+      for (const picture of [image, largeImage]) {
+        picture.onerror = null;
+        picture.removeAttribute('src');
+      }
+      return;
+    }
+    photoIndex = (index + photos.length) % photos.length;
+    const active = photos[photoIndex];
+    const count = photoIndex + 1 + ' из ' + photos.length;
+    for (const panel of [gallery, photoDialog]) {
+      if (panel === photoDialog && !photoDialog.open) continue;
+      const picture = panel === gallery ? image : largeImage;
+      if (picture.getAttribute('src') !== active.src) {
+        picture.onerror = () => failedPhoto(active);
+        picture.src = active.src;
+      }
+      picture.alt = active.alt;
+      const badge = panel.querySelector('[data-tour-index]');
+      badge.hidden = photos.length < 2;
+      badge.textContent = count;
+      for (const button of panel.querySelectorAll('[data-tour-turn]')) button.hidden = photos.length < 2;
+      creditLine(panel.querySelector('[data-tour-image-caption]'), active.credit);
+      const rail = panel.querySelector('[data-tour-thumbs]');
+      const current = rail.children[photoIndex];
+      if (!current) continue;
+      const focusInRail = rail.contains(document.activeElement);
+      [...rail.children].forEach((button, n) => {
+        button.setAttribute('aria-pressed', String(n === photoIndex));
+        button.tabIndex = n === photoIndex ? 0 : -1;
+      });
+      if (focusInRail) current.focus({ preventScroll: true });
+      rail.scrollLeft = current.offsetLeft - (rail.clientWidth - current.offsetWidth) / 2;
+    }
+  }
+
+  function showPhotos(offer) {
+    photos = galleryPhotos(offer, albums);
+    imageOpen.setAttribute('aria-label', 'Увеличить фото отеля ' + offer.hotel);
+    find('#tour-album-title').textContent = offer.hotel;
+    setupThumbnails();
+    selectPhoto(0);
+  }
+
   imageOpen.onclick = () => {
-    largeImage.src = image.currentSrc || image.src;
-    largeImage.alt = image.alt;
+    if (!photos.length) return;
     photoDialog.showModal();
+    selectPhoto(photoIndex);
   };
+  for (const panel of [gallery, photoDialog]) {
+    for (const arrow of panel.querySelectorAll('[data-tour-turn]')) {
+      arrow.onclick = () => selectPhoto(photoIndex + Number(arrow.dataset.tourTurn));
+    }
+    panel.addEventListener('keydown', event => {
+      if (photos.length < 2 || event.altKey || event.ctrlKey || event.metaKey) return;
+      const to = { ArrowLeft: photoIndex - 1, ArrowRight: photoIndex + 1, Home: 0, End: photos.length - 1 }[event.key];
+      if (typeof to !== 'number') return;
+      event.preventDefault();
+      selectPhoto(to);
+    });
+    const stage = panel.querySelector('.tour-stage');
+    let start;
+    stage.addEventListener('touchstart', event => {
+      start = event.touches.length === 1 ? event.touches[0] : null;
+    }, { passive: true });
+    stage.addEventListener('touchcancel', () => { start = null; }, { passive: true });
+    stage.addEventListener('touchend', event => {
+      const end = event.changedTouches[0];
+      if (!start || !end || start.identifier !== end.identifier || photos.length < 2) return;
+      const dx = end.clientX - start.clientX;
+      const dy = end.clientY - start.clientY;
+      start = null;
+      if (Math.abs(dx) > 45 && Math.abs(dx) > 1.5 * Math.abs(dy)) selectPhoto(photoIndex + (dx > 0 ? -1 : 1));
+    }, { passive: true });
+  }
   for (const dialog of [modal, photoDialog]) {
     dialog.addEventListener('click', (event) => {
       if (event.target !== dialog) return;
@@ -54,8 +221,6 @@
         dialog.close();
     });
   }
-  const destinations = new Map([...find('[data-tour-destinations]').content.children]
-    .map((element) => [element.dataset.country, element.dataset.image]));
   const money = new Intl.NumberFormat('ru-KG');
   let expires;
   let expiryTimer;
@@ -131,14 +296,15 @@
     const stars = tourvisorHotelStars(offer);
     const rating = Number(String(offer.hotelRating).replace(',', '.'));
     const flights = Array.isArray(offer.flights)
-      ? offer.flights.filter(value => typeof value === 'string').map(clean).filter(Boolean).join('\n') : '';
+      ? offer.flights.filter(value => typeof value === 'string').map(clean).filter(Boolean).join('\n') : text('flights');
     return {
       hotel: hotelTitle(hotel), country: text('country'), destination: text('destination'), program: text('program'),
       stars, nights: offer.nights, transit, departure: offer.departureDate, flight: tourvisorFlightName(offer.flight),
       room: text('room'), meal: tourvisorMealName(offer), operator: text('operator'), price: availablePrice ? offer.price : null, expiresAt,
-      image: tourvisorPhoto(offer.image) || (exactQuote && tourQuotePhoto(offer.image)),
+      images: photoURLs(offer, exactQuote),
       hotelRating: rating > 0 && rating <= 5 ? rating.toLocaleString('ru-RU') : '',
       hotelDescription: text('hotelDescription') || text('description'), flights, services: text('services'),
+      baggage: text('baggage'), transfer: text('transfer'), insurance: text('insurance'),
     };
   }
 
@@ -150,45 +316,21 @@
     return value + ' ' + ({ one: 'ночь', few: 'ночи', many: 'ночей' })[plural.select(value)];
   }
 
-  function showImage(offer) {
-    const destination = offer.country === 'Турция' &&
-      offer.destination.split(',').some(part => part.trim() === 'Стамбул')
-      ? '/assets/istanbul.webp' : destinations.get(offer.country);
-    const alternatives = [];
-    if (offer.image) alternatives.push([offer.image, 'Фото отеля', offer.hotel]);
-    if (destination) alternatives.push([destination, 'Иллюстрация направления', '']);
-    alternatives.push(['/assets/wing.webp', 'Иллюстрация поездки', '']);
-    image.closest('figure').hidden = false;
-    imageOpen.hidden = true;
-    image.onload = () => { imageOpen.hidden = false; };
-    const next = () => {
-      if (!alternatives.length) {
-        image.closest('figure').hidden = true;
-        caption.textContent = '';
-        imageOpen.hidden = true;
-        return;
-      }
-      const [src, label, alt] = alternatives.shift();
-      image.alt = alt;
-      caption.textContent = label;
-      caption.hidden = Boolean(alt);
-      imageOpen.setAttribute('aria-label', alt ? 'Увеличить фото отеля ' + alt : 'Увеличить изображение');
-      image.src = src;
-    };
-    image.onerror = next;
-    next();
-  }
 
   function render(offer) {
     const previous = currentOffer;
     currentOffer = offer;
     expires = Math.min(offer.expiresAt, bishkekMidnight(offer.departure));
-    if (previous && Object.keys(offer).every((key) => key === 'expiresAt' || previous[key] === offer[key])) {
+    const sameGallery = previous && previous.hotel === offer.hotel && previous.country === offer.country &&
+      previous.stars === offer.stars && previous.images.length === offer.images.length &&
+      previous.images.every((src, i) => src === offer.images[i]);
+    if (sameGallery && Object.keys(offer).every(key => key === 'images' || key === 'expiresAt' || previous[key] === offer[key])) {
+      if (!photos.length && offer.images.length) showPhotos(offer);
       watchExpiry();
       return;
     }
     clearDraft();
-    if (photoDialog.open) photoDialog.close();
+    if (!sameGallery && photoDialog.open) photoDialog.close();
     const price = offer.price === null ? '' : money.format(offer.price) + ' сом';
     const duration = nights(offer.nights);
     const transit = offer.transit
@@ -252,17 +394,20 @@
       ['Возраст детей', group.kids && group.ages],
     ];
     const sameDestination = [offer.country, ...offer.destination.split(',')].some(name => cityKey(offer.program) === cityKey(name));
+    const { rows, questions } = serviceDetails(offer, requestOnly);
+    clarify.hidden = !questions;
+    find('[data-tour-questions]').textContent = questions.charAt(0).toUpperCase() + questions.slice(1);
     const details = [
       ['Тип номера', offer.room],
       ['Питание', offer.meal],
       ['Тип рейса', requestOnly && customOrigin ? '' : offer.flight],
       ['Туроператор', offer.operator],
       ['Программа тура', sameDestination || (requestOnly && customOrigin) ? '' : offer.program],
-      ['Рейсы', offer.flights],
-      ['Услуги', offer.services],
+      ['Рейсы', requestOnly && customOrigin ? '' : offer.flights],
+      ['Услуги', requestOnly && customOrigin ? '' : offer.services],
+      ...rows,
       ['Прежнее название отеля', former?.[2]],
     ];
-    find('#tour-conditions-title').textContent = requestOnly ? 'Пример условий тура' : 'Условия тура';
     facts.replaceChildren();
     for (const [key, value] of details) {
       if (!value) continue;
@@ -275,10 +420,12 @@
       }
       facts.append(row);
     }
-    find('.tour-conditions').hidden = !facts.children.length;
-    find('.tour-story').hidden = !facts.children.length && !offer.hotelDescription;
-    showImage(offer);
-    quote.onclick = () => {
+    facts.hidden = !facts.children.length;
+    find('#tour-conditions-title').textContent = requestOnly && !facts.hidden ? 'Пример условий тура' : 'Условия тура';
+    find('.tour-conditions').hidden = facts.hidden && clarify.hidden;
+    find('.tour-story').hidden = facts.hidden && clarify.hidden && !offer.hotelDescription;
+    if (!sameGallery) showPhotos(offer);
+    function openDraft(requestPhoto = false) {
       if (!stillCurrent()) return expired();
       draft.value = [
         'Здравствуйте, SkyTicket! Уточните, пожалуйста, наличие и итоговую стоимость тура.',
@@ -286,10 +433,14 @@
         ...summary.concat(details.slice(0, 4)).filter(([, value]) => value).map(([key, value]) => key + ' — ' + value),
         exactQuote && 'Номер варианта — ' + id.slice(6),
         price && priceLabel.textContent + ' — ' + price,
+        questions && 'Прошу также уточнить условия (' + questions + ').',
+        requestPhoto && 'Пришлите, пожалуйста, фотографии отеля.',
       ].filter(Boolean).join('\n');
       updateSend();
       modal.showModal();
-    };
+    }
+    quote.onclick = clarify.onclick = () => openDraft();
+    askPhoto.onclick = () => openDraft(true);
     state.hidden = true;
     content.hidden = false;
     watchExpiry();

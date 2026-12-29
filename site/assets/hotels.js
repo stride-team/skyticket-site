@@ -18,7 +18,7 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
     trip.start = query.get('start');
     trip.end = query.get('end');
   }
-  if (/^[\p{L}][\p{L}\p{M} '‘’–.-]{0,49}$/u.test(query.get('origin') || '')) trip.origin = query.get('origin');
+  if (validDepartureCity(query.get('origin') || '')) trip.origin = query.get('origin');
   for (const k of ['adults', 'kids']) {
     if (/^\d{1,2}$/.test(query.get(k)) && (k === 'kids' || +query.get(k) > 0)) trip[k] = +query.get(k);
   }
@@ -62,6 +62,11 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
   };
   const countryOf = (term) => countries.find((c) => normalize(c) === normalize(term));
   const tripData = () => window.currentTrip?.() || trip;
+  document.addEventListener('click', event => {
+    if (window.currentTrip && event.target.closest('[data-trip-stays],[data-stay-link],.stay-choose')) {
+      rememberTourAges(window.currentTrip());
+    }
+  });
   const filters = ['country', 'q', 'feature', 'stars', 'sort'];
   window.stayURL = (path, useDestination = false) => {
     const url = new URL(path, location.origin);
@@ -201,7 +206,12 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
         share.after(note);
         setTimeout(() => note.remove(), 2500);
       } catch (e) {
-        if (e.name !== 'AbortError') window.prompt('Скопируйте ссылку на отель', url);
+        if (e.name === 'AbortError') return;
+        const dialog = skyPicker.sheet(share, 'Ссылка на отель',
+          '<input class="msg" readonly aria-label="Ссылка на отель"><p class="hint">Выделите ссылку и скопируйте её.</p>');
+        const input = dialog.querySelector('input');
+        input.value = url;
+        input.select();
       }
     };
     const jump = document.querySelector('.stay-mobile-ask');
@@ -225,16 +235,17 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
     const panel = catalog.querySelector('#stay-filters');
     const checks = Array.from(panel.querySelectorAll('input[type=checkbox]'));
     const picks = (k) => checks.filter((f) => f.checked && f.name === k).map((f) => f.value);
-    const tourSearch = catalog.querySelector('[data-tour-catalog]');
+    const tourSearch = catalog.querySelectorAll('[data-tour-catalog],[data-tour-guide]');
     function updateTourLink() {
       if (!window.plannerLink) return;
       const inputs = tripData();
-      tourSearch.href = window.plannerLink({
+      const href = window.plannerLink({
         ...inputs,
         dest: field.country.value || inputs.dest,
         q: field.q.value.trim(),
         stars: picks('stars').map(Number),
       });
+      for (const link of tourSearch) link.href = href;
     }
     // planner.js runs after this script. Keep a real href for new tabs too.
     document.addEventListener('DOMContentLoaded', updateTourLink, { once: true });
@@ -284,6 +295,8 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
     }
     toggle.onclick = () => expand(panel.hidden);
     function render() {
+      window.refreshPicker(field.country);
+      window.refreshPicker(sort);
       const text = field.q.value;
       const country = field.country.value;
       const tags = picks('feature');
@@ -345,7 +358,11 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
       render();
     }
     planner.onclick = () => window.askSky({ ...trip, onApply: updateTrip });
-    catalog.querySelector('[data-reset-trip]').onclick = () => updateTrip({});
+    catalog.querySelector('[data-reset-trip]').onclick = () => {
+      rememberTourAges({});
+      updateTrip({});
+      planner.focus({ preventScroll: true });
+    };
     catalog.querySelectorAll('[data-reset-stay]').forEach(
       (b) =>
         (b.onclick = () => {

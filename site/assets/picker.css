@@ -1,0 +1,37 @@
+.sky-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--ink);
+  text-align: left;
+  font-size: 1rem;
+  font-weight: 690;
+  line-height: 1.35;
+  letter-spacing: -.02em;
+}
+.sky-picker:hover:not(:disabled), .sky-picker[aria-expanded=true] { border-color: #73b6f6; }
+.sky-picker .icon { color: var(--blue); width: 20px; height: 20px; }
+.sky-picker .icon:last-child { color: var(--letter); width: 15px; height: 15px; }
+.sky-value { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sky-sheet .entry { margin-bottom: 12px; }
+.sky-sheet .choices { overflow-y: auto; max-height: min(45dvh, 420px); overscroll-behavior: contain; }
+.sky-sheet .choices button { padding: 10px 12px; min-height: 48px; }
+.sky-sheet .choices button span { flex: 1; overflow-wrap: anywhere; }
+.sky-sheet .choices button:focus-visible { outline-offset: -3px; }
+.sky-sheet .entry-error { font-size: .91rem; margin: 8px 0; }
+.sky-sheet .entry-error:empty { display: none; }
+.sky-sheet .entry input { min-height: 48px; }
+.sky-sheet [type=submit] { min-height: 48px; }
+@media (max-width: 420px) {
+  .sky-sheet .dialog-body { padding: 18px; }
+  .sky-sheet .dialog-head { gap: 6px; }
+  .sky-sheet .dialog-head h2 { font-size: 1.33rem; }
+  .sky-sheet .entry .btn { padding-inline: 11px; font-size: .92rem; }
+}

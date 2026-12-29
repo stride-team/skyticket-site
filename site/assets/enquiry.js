@@ -2,12 +2,11 @@
 (() => {
   'use strict';
 
-  const cities = ['Бишкек', 'Ош', 'Алматы', 'Ташкент'];
+  const cities = departureCities;
   const countries = services.tour.choices.filter((name) => name !== 'Пока выбираю');
   const formatAmount = new Intl.NumberFormat('ru-KG', { maximumFractionDigits: 0 });
   const nights = { one: 'ночь', few: 'ночи', many: 'ночей' };
   const dayMs = 86_400_000;
-  const validPlace = value => /^[\p{L}][\p{L}\p{M} '‘’–.-]{0,49}$/u.test(value);
   let sequence = 0;
 
   function isDate(value) {
@@ -35,12 +34,12 @@
     const country = get('country');
     const mode = get('mode');
     return {
-      start,
+      start: end ? start : '',
       end,
       adults: count('adults', 2),
       kids: count('kids', 0),
-      origin: validPlace(origin) ? origin : cities[0],
-      country: validPlace(country) ? country : '',
+      origin: validDepartureCity(origin) ? origin : cities[0],
+      country: validDepartureCity(country) ? country : '',
       flight: options.accommodation ? mode === 'tour' : Boolean(options.hot) || mode !== 'hotel',
     };
   }
@@ -104,8 +103,6 @@
           : names.length > 1 ? 'Сравнить стоимость' : 'Ваша поездка';
     const phone = root.dataset.phone || document.querySelector('a.chat')?.pathname.slice(1) || '996705685252';
     const find = (selector) => root.querySelector(selector);
-    const cityId = id + '-cities';
-    const countryId = id + '-countries';
     const headingId = id + '-title';
     root.classList.add('enq-card');
     // Only constant templates enter innerHTML. Names, locations and URL values are set as text.
@@ -123,24 +120,15 @@
         ${
           names.length || planning
             ? ''
-            : `<label class="enq-field">Куда
-          <input name="destination" type="text" maxlength="50" list="${countryId}" placeholder="Любое направление">
-          <datalist id="${countryId}"></datalist>
-        </label>`
+            : '<div class="enq-field">Куда<input name="destination" type="hidden"></div>'
         }
-        <label class="enq-field">Город вылета
-          <input name="departure" type="text" required maxlength="50" list="${cityId}" autocomplete="off">
-          <datalist id="${cityId}"></datalist>
-        </label>
-        <div>
-          <div class="enq-pair">
-            <label class="enq-field">Заезд<input name="start" type="date"></label>
-            <label class="enq-field">Выезд<input name="end" type="date"></label>
-          </div>
-          <div class="enq-stay">
-            <span aria-live="polite"></span>
-            <button type="button" hidden>Сбросить даты</button>
-          </div>
+        <div class="enq-field">Город вылета<input name="departure" type="hidden"></div>
+        <div class="enq-field">
+          <div class="enq-stay">Заезд и выезд<span aria-live="polite"></span></div>
+          <input name="start" type="hidden"><input name="end" type="hidden">
+          <button class="sky-picker" type="button" data-enq-dates aria-haspopup="dialog">
+            ${icon('cal')}<span class="sky-value"></span>${icon('down')}
+          </button>
         </div>
         <div class="enq-pair">
           ${counter(id, 'adults', 'Взрослые', 1)}
@@ -149,8 +137,8 @@
         <label class="enq-field" hidden>Возраст детей на дату заезда
           <input name="ages" maxlength="70" placeholder="Например, 3 и 7 лет">
         </label>
-        <label class="enq-field">Питание
-          <select name="meal">
+        <div class="enq-field">Питание
+          <select name="meal" data-picker="Питание" aria-label="Питание">
             <option value="">Любое</option>
             <option>Без питания</option>
             <option>Завтраки</option>
@@ -159,7 +147,7 @@
             <option>Всё включено</option>
             <option>Ультра всё включено</option>
           </select>
-        </label>
+        </div>
         <details class="enq-more">
           <summary>Бюджет и пожелания${icon('plus')}</summary>
           <label class="enq-field">Бюджет на всех, сом
@@ -187,7 +175,7 @@
     const link = preview.querySelector('a');
     heading.textContent = title;
     if (planning) {
-      fields.meal.closest('label').hidden = true;
+      fields.meal.closest('.enq-field').hidden = true;
       find('.enq-more').hidden = true;
       const apply = find('[type="submit"]');
       apply.classList.remove('whatsapp');
@@ -211,67 +199,60 @@
         list.append(item);
       }
     }
-    for (const city of cities) find('#' + cityId).append(new Option(city, city));
     if (fields.destination) {
-      for (const country of countries) find('#' + countryId).append(new Option(country, country));
       fields.destination.value = prefs.country;
+      skyPicker.place(fields.destination, {
+        title: 'Страна или город', values: countries, symbol: 'globe', empty: 'Любое направление',
+      });
     }
     fields.departure.value = prefs.origin;
+    skyPicker.place(fields.departure, { title: 'Город вылета', values: cities, symbol: 'pin' });
+    window.refreshPicker(fields.meal);
     fields.mode.value = prefs.flight ? 'tour' : 'hotel';
     const syncMode = () => {
       const noFlight = fields.mode.value === 'hotel';
-      fields.departure.closest('label').hidden = noFlight;
+      fields.departure.closest('.enq-field').hidden = noFlight;
       fields.departure.disabled = noFlight;
+      window.refreshPicker(fields.departure);
     };
     form.querySelectorAll('[name="mode"]').forEach((radio) => (radio.onchange = syncMode));
     syncMode();
-    for (const field of [fields.departure, fields.destination].filter(Boolean)) {
-      const validate = () => {
-        const invalid = field === fields.departure
-          ? !validPlace(clean(field.value))
-          : Boolean(field.value) && !/\p{L}/u.test(field.value);
-        field.setCustomValidity(invalid ? 'Укажите название города или страны.' : '');
-      };
-      field.oninput = validate;
-      validate();
-    }
 
     const { start, end } = fields;
-    const resetDates = find('.enq-stay button');
+    const dates = find('[data-enq-dates]');
     start.value = prefs.start;
     end.value = prefs.end;
     function syncDates() {
-      const first = today();
-      start.min = first;
-      end.min = iso(new Date(Date.parse(isDate(start.value) ? start.value : first) + dayMs));
-      start.required = Boolean(end.value);
-      end.required = Boolean(start.value);
-      const flexible = !start.value && !end.value;
-      resetDates.hidden = flexible;
-      const hint = hot ? 'Ближайшие вылеты' : 'Даты пока гибкие';
-      find('.enq-stay span').textContent = flexible
-        ? hint
-        : duration(start.value, end.value) || 'Укажите обе даты';
+      const selected = displayRange({ start: start.value, end: end.value }, true);
+      const label = selected || (hot ? 'Ближайшие вылеты' : 'Даты гибкие');
+      dates.querySelector('span').textContent = label;
+      dates.setAttribute('aria-label', 'Заезд и выезд · ' + label);
+      find('.enq-stay span').textContent = duration(start.value, end.value);
     }
-    start.onchange = () => {
-      if (start.value && end.value <= start.value) end.value = '';
-      syncDates();
-    };
-    end.onchange = syncDates;
-    resetDates.onclick = () => {
-      start.value = end.value = '';
-      syncDates();
-      start.focus();
+    dates.onclick = () => {
+      let popup;
+      calendar('stay', { start: start.value, end: end.value },
+        (title, body) => { popup = skyPicker.sheet(dates, title, body); },
+        selector => popup.querySelector(selector),
+        selection => {
+          start.value = selection.start || '';
+          end.value = selection.end || '';
+          syncDates();
+          popup.close();
+        });
     };
     syncDates();
 
+    // Ages stay in this tab. Never add them to links between hotel pages.
+    const group = tourParty(tourPartyParams(prefs));
+    fields.ages.value = prefs.kids ? options.ages || group.ages : '';
     for (const field of [fields.adults, fields.kids]) {
       const [less, more] = field.parentElement.querySelectorAll('button');
       field.value = prefs[field.name];
       const syncCount = () => {
         less.disabled = Number(field.value) <= Number(field.min);
         more.disabled = Number(field.value) >= Number(field.max);
-        fields.ages.disabled = planning || Number(fields.kids.value) < 1;
+        fields.ages.disabled = Number(fields.kids.value) < 1;
         fields.ages.closest('label').hidden = fields.ages.disabled;
       };
       field.oninput = syncCount;
@@ -309,7 +290,7 @@
     let lastMessage;
     form.onsubmit = (event) => {
       event.preventDefault();
-      syncDates();
+      if (start.value && start.value < today()) return dates.click();
       if (!form.reportValidity()) return;
       if (planning) {
         const next = {
@@ -319,6 +300,7 @@
         };
         if (next.mode === 'tour') next.origin = clean(fields.departure.value);
         if (start.value && end.value) Object.assign(next, { start: start.value, end: end.value });
+        rememberTourAges({ ...next, ages: fields.ages.value });
         options.onApply(next);
         dialog.close();
         return;

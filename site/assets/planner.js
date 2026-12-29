@@ -214,7 +214,7 @@
   const group = () => ({ adults: plan.adults, kids: plan.kids, ages: plan.ages, origin: origin.value,
     standard: origin.value === 'Бишкек' && plan.adults === 2 && !plan.kids });
   let liveResorts = new Map();
-  const resortKey = (name) => clean(name).toLowerCase();
+  const resortKey = (name) => resortName(name).toLowerCase();
   const sameResort = (a, b) => resortKey(a) === resortKey(b);
   function updateResorts(selected = resort.value) {
     const selectedCountry = country.value;
@@ -736,16 +736,7 @@
   const money = new Intl.NumberFormat('ru-KG');
   const livePrice = (offer) => money.format(offer.price) + ' сом';
   function resortNames(offer) {
-    const candidates = Array.isArray(offer.resorts) ? offer.resorts : (offer.destination || '').split(',');
-    const names = new Map();
-    for (const value of candidates) {
-      if (typeof value !== 'string') continue;
-      const name = clean(value);
-      const key = resortKey(name);
-      if (!key || sameResort(name, offer.country) || /^(?:\d|до моря)/i.test(name) || names.has(key)) continue;
-      names.set(key, name);
-    }
-    return [...names.values()];
+    return tourResorts(offer);
   }
   const validLive = (offer, now, first) =>
     offer.departureDate > first && Date.parse(offer.expiresAt) > now && Date.parse(offer.observedAt) <= now;
@@ -1041,6 +1032,7 @@
   function resetQuotes() {
     clearTimeout(quotes.timer);
     clearTimeout(quotes.expiry);
+    clearTimeout(quotes.cooldown);
     quotes.controller?.abort();
     quotes = { offers: [] };
   }
@@ -1060,17 +1052,29 @@
     const signal = run.controller.signal;
     run.busy = true;
     const parts = new Map();
-    function accept(name, rows) {
-      if (quotes !== run || signal.aborted || !rows.length) return;
-      parts.set(name, rows);
-      run.offers = [...parts.values()].flat();
+    function scheduleExpiry() {
       clearTimeout(run.expiry);
+      if (!run.offers.length) return;
       const deadline = Math.min(...run.offers.map(o => Date.parse(o.expiresAt)));
       run.expiry = setTimeout(() => {
         if (quotes !== run) return;
-        if (!run.busy) run.key = null;
+        const first = today(), now = Date.now();
+        for (const [name, rows] of parts) parts.set(name, rows.filter(o => validLive(o, now, first)));
+        run.offers = [...parts.values()].flat();
+        if (run.offers.length) scheduleExpiry();
+        else if (!run.busy && !run.failed) {
+          if (document.hidden) run.refreshOnReturn = true;
+          else run.key = null;
+        }
         render(true);
       }, Math.max(0, deadline - Date.now() + 10));
+    }
+    function accept(name, rows) {
+      if (quotes !== run || signal.aborted) return;
+      // A final empty result withdraws previous provisional offers for this country.
+      parts.set(name, rows);
+      run.offers = [...parts.values()].flat();
+      scheduleExpiry();
       render(true);
     }
     run.timer = setTimeout(async () => {
@@ -1081,10 +1085,17 @@
         try {
           const rows = await tourQuotes.search(query, signal, rows => accept(query.country, rows));
           accept(query.country, rows);
-        } catch {
+        } catch (error) {
           if (signal.aborted) return;
           run.failed = true;
-          break;
+          if (error.retryAfter) {
+            run.retryAt = Date.now() + error.retryAfter * 1000;
+            run.cooldown = setTimeout(() => {
+              if (quotes === run) renderQuoteNote();
+            }, error.retryAfter * 1000 + 10);
+            break;
+          }
+          // A failed destination must not suppress a different valid one.
         }
       }
       if (quotes !== run) return;
@@ -1106,16 +1117,18 @@
       quotes.reason ? 'Показываем примеры туров.' :
       quotes.busy ? 'Пока можно посмотреть отели.' :
       'Это примеры туров. Менеджер уточнит размещение, вылет и цену для вас.';
+    const cooling = quotes.retryAt > Date.now();
     const hint = quotes.reason || (quotes.busy ? checking :
-      quotes.failed && priced ? 'Цены есть не по всем направлениям.' : '');
+      quotes.failed && priced ? 'Цены есть не по всем направлениям.' :
+      quotes.failed ? 'Не удалось обновить цены.' : '');
     const dates = priced && !plan.from ? 'Ближайшие 21 день.' : '';
     const nights = priced && plan.min === 1 && plan.max === 365 ? '6–14 ночей.' : '';
     get('[data-party-info]').textContent = [hint, context, dates, nights,
       !priced && budgetLimit() && 'Бюджет передадим менеджеру.'].filter(Boolean).join(' ');
     quoteInfo.hidden = !get('[data-party-info]').textContent;
     quoteInfo.classList.toggle('is-checking', Boolean(quotes.busy));
-    const action = quotes.action || (allCountries && !quotes.reason ? 'country' :
-      !quotes.busy && quotes.failed ? 'retry' : '');
+    const action = quotes.action || (!quotes.busy && quotes.failed && !cooling ? 'retry' :
+      allCountries && !quotes.reason ? 'country' : '');
     quoteAction.hidden = !action;
     quoteAction.textContent = ({ guests: 'Указать возраст', country: 'Выбрать страну',
       dates: 'Изменить даты', nights: 'Изменить ночи', retry: 'Повторить' })[action] || '';
@@ -1219,6 +1232,7 @@
       money.format(end) + ' из ' + money.format(groups.length);
     pageControls(pages);
     status.hidden = !!groups.length;
+    if (quotes.busy && !groups.length) get('[data-total]').textContent = 'Ищем туры';
     status.textContent = unavailable && !liveFetchFailed ? 'Загружаем предложения…' :
       quotes.busy ? 'Ищем варианты для вашей группы…' :
       legacyFeatures.length ? 'В каталоге нет данных об этих удобствах. Уберите фильтр или уточните варианты у менеджера.' :
@@ -1294,24 +1308,9 @@
       loading = true;
       lastAttempt = Date.now();
       try {
-        const response = await fetch(tourFeedURL(), {
-          cache: 'no-cache',
-          signal: AbortSignal.timeout(8000),
-        });
-        if (!response.ok) throw new Error('Tourvisor feed unavailable');
-        const { offers, pendingOffers, sources } = await response.json();
-        if (!Array.isArray(offers)) throw new Error('Invalid Tourvisor feed');
-        const heldIds = new Set(Array.isArray(pendingOffers) ? pendingOffers.map((offer) => offer?.id) : []);
-        liveOffers = offers.filter((offer) =>
-          typeof offer?.id === 'string' && /^tourvisor-[0-9a-f]{24}$/.test(offer.id) && !heldIds.has(offer.id) &&
-          offer.sourceId === 'tourvisor:' + offer.country && offer.priceBasis === 'two_adults' && offer.currency === 'KGS' &&
-          Number.isFinite(offer.price) && offer.price > 0 && Number.isInteger(offer.nights) && offer.nights > 0 &&
-          typeof offer.country === 'string' && !!offer.country.trim() &&
-          typeof offer.hotel === 'string' && !!offer.hotel.trim() &&
-          ['destination', 'room', 'meal'].every((field) => offer[field] == null || typeof offer[field] === 'string') &&
-          valid(offer.departureDate) &&
-          Number.isFinite(Date.parse(offer.observedAt)) && Number.isFinite(Date.parse(offer.expiresAt))
-        );
+        const feed = await loadTourFeed();
+        const { sources } = feed;
+        liveOffers = tourFeedOffers(feed);
         if (pendingDestination) {
           const fromFeed = Array.isArray(sources) ? sources
             .filter((source) => typeof source?.id === 'string' && source.id.startsWith('tourvisor:'))
@@ -1358,6 +1357,11 @@
     window.setInterval(refreshIfDue, refreshInterval);
     const reactivateLive = () => {
       if (document.hidden) return;
+      if (quotes.refreshOnReturn || (!quotes.busy && !quotes.failed && quotes.offers.length &&
+          quotes.offers.every(o => !validLive(o, Date.now(), today())))) {
+        resetQuotes();
+        render(true);
+      }
       if (Date.now() >= nextExpiry) expireLiveIfDue();
       refreshIfDue();
     };
@@ -1440,7 +1444,7 @@
   search.onsubmit = (e) => {
     e.preventDefault();
     if (!canSend()) return;
-    if (quotes.failed && !quotes.busy) resetQuotes();
+    if (quotes.failed && !quotes.busy && !(quotes.retryAt > Date.now())) resetQuotes();
     render();
     showResults();
   };

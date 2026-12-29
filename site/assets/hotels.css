@@ -339,6 +339,10 @@ html:has(.stay-zoom[open], .sv-dialog[open], .sheet[open]) {
   color: #075cad;
   font-size: 0.85rem;
 }
+.stay-guide-note { margin: -7px 0 17px; font-size: .95rem; }
+.stay-guide-note a { color: var(--blue); font-weight: 700; white-space: nowrap; }
+.stay-guide-note a:hover { text-decoration: underline; }
+.stay-guide-note .icon { width: 16px; height: 16px; }
 .stay-search {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(160px, 1fr) auto auto auto;
@@ -353,7 +357,6 @@ html:has(.stay-zoom[open], .sv-dialog[open], .sheet[open]) {
   color: var(--blue);
 }
 .stay-query,
-.stay-select,
 .stay-tune {
   background: var(--soft);
   border: 1px solid #e0ebf7;
@@ -378,10 +381,9 @@ html:has(.stay-zoom[open], .sv-dialog[open], .sheet[open]) {
 .stay-query input::placeholder {
   color: #546b85;
 }
-.stay-query:focus-within,
-.stay-select:focus-within {
-  outline: 2px solid var(--blue);
-}
+.stay-query:focus-within { outline: 3px solid #128ffe; outline-offset: 3px; }
+.stay-select { min-width: 0; }
+.stay-select .sky-picker { min-height: 56px; height: 100%; }
 .stay-search input[type='search']:focus,
 .stay-select select:focus {
   outline: none;
@@ -477,13 +479,14 @@ html:has(.stay-zoom[open], .sv-dialog[open], .sheet[open]) {
 .stay-results button {
   font-size: 0.875rem;
 }
-.stay-results select {
+.stay-results select, .stay-results .sky-picker {
   width: auto;
-  min-height: 40px;
-  font-size: 0.94rem;
-  color: var(--letter);
-  text-align: right;
+  min-height: 44px;
+  font-size: .9rem;
+  color: var(--ink);
+  background: white;
 }
+.stay-results .sky-picker::before { content: '⇅'; color: var(--blue); font-size: 1.14rem; }
 .stay-recent {
   margin-top: 44px;
   flex-wrap: wrap;
@@ -762,7 +765,7 @@ html:has(.stay-zoom[open], .sv-dialog[open], .sheet[open]) {
   }
   .stay-tune,
   .stay-query,
-  .stay-select {
+  .stay-select .sky-picker {
     padding-inline: 10px;
   }
   .head nav {
@@ -956,6 +959,7 @@ html:has(.stay-zoom[open], .sv-dialog[open], .sheet[open]) {
     grid-column: 1/-1;
     min-height: 48px;
   }
+  .stay-select .sky-picker { min-height: 48px; }
   .stay-tune,
   .stay-search .btn {
     font-size: 0.91rem;
@@ -971,8 +975,10 @@ html:has(.stay-zoom[open], .sv-dialog[open], .sheet[open]) {
   .stay-results strong {
     font-size: 1.12rem;
   }
-  .stay-results select {
+  .stay-results select, .stay-results .sky-picker {
     font-size: 0.85rem;
+    padding-inline: 10px;
+    gap: 6px;
   }
   .stay-zoom-bar {
     font-size: 1rem;

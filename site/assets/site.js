@@ -174,6 +174,46 @@ function displayRange({ start, end }, year = false) {
 const tourFeedOrigin = () => document.querySelector('meta[name="tour-feed-origin"]').content;
 const tourFeedURL = () => tourFeedOrigin() + '/data/tourvisor.json';
 
+// Coalesce simultaneous reads without retaining a failed or stale response.
+let pendingFeed;
+function loadTourFeed() {
+  pendingFeed ??= fetch(tourFeedURL(), { cache: 'no-cache', signal: AbortSignal.timeout(12000) })
+    .then(async response => {
+      if (!response.ok) throw Error('Tourvisor feed unavailable');
+      const data = await response.json();
+      if (!Array.isArray(data?.offers)) throw Error('Invalid Tourvisor feed');
+      return data;
+    }).finally(() => { pendingFeed = undefined; });
+  return pendingFeed;
+}
+
+function tourFeedOffers({ offers, pendingOffers }) {
+  const held = new Set(Array.isArray(pendingOffers) ? pendingOffers.map(o => o?.id) : []);
+  const first = today(), now = Date.now();
+  return offers.filter(o =>
+    typeof o?.id === 'string' && /^tourvisor-[0-9a-f]{24}$/.test(o.id) && !held.has(o.id) &&
+    typeof o.country === 'string' && o.country.trim() && o.sourceId === 'tourvisor:' + o.country &&
+    o.priceBasis === 'two_adults' && o.currency === 'KGS' && Number.isFinite(o.price) && o.price > 0 &&
+    Number.isInteger(o.nights) && o.nights > 0 && typeof o.hotel === 'string' && o.hotel.trim() &&
+    ['destination', 'room', 'meal'].every(k => o[k] == null || typeof o[k] === 'string') &&
+    /^\d{4}-\d{2}-\d{2}$/.test(o.departureDate) && o.departureDate > first &&
+    Number.isFinite(Date.parse(o.departureDate)) && iso(new Date(o.departureDate)) === o.departureDate &&
+    Date.parse(o.observedAt) <= now && Date.parse(o.expiresAt) > now);
+}
+
+const resortName = value => clean(value).replace(/горящий тур$/iu, '').trim();
+function tourResorts({ country, destination, resorts }) {
+  const names = new Map();
+  const places = Array.isArray(resorts) ? resorts : typeof destination === 'string' ? destination.split(',') : [];
+  for (const value of places) {
+    if (typeof value !== 'string') continue;
+    const name = resortName(value);
+    const key = name.toLowerCase();
+    if (key && key !== clean(country || '').toLowerCase() && !/^(?:\d|до моря)/i.test(name) && !names.has(key)) names.set(key, name);
+  }
+  return [...names.values()];
+}
+
 function tourvisorPhoto(value) {
   const prefix = tourFeedOrigin() + '/data/tourvisor-images/';
   return typeof value === 'string' && value === value.trim() && value.startsWith(prefix) &&
@@ -185,7 +225,7 @@ function tourvisorFlightName(type) {
 }
 
 function tourvisorPlace({ country, destination }) {
-  const parts = typeof destination === 'string' ? destination.split(',').map(clean) : [];
+  const parts = typeof destination === 'string' ? destination.split(',').map(resortName) : [];
   const region = parts.filter(part => part && cityKey(part) !== cityKey(country)).join(', ');
   return [country, region].filter(Boolean).join(' · ');
 }
@@ -592,6 +632,7 @@ function initBooking(book) {
 function calendar(mode, saved, show, find, commit) {
   // In the catalogue the two dates delimit possible departures, not a stay.
   const departure = mode === 'departure';
+  const stay = mode === 'stay';
   const visa = mode === 'visa';
   const air = mode === 'air';
   const firstDay = today();
@@ -603,7 +644,7 @@ function calendar(mode, saved, show, find, commit) {
   const days = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
   show(
-    departure ? 'Даты вылета' : services[mode].dates,
+    departure ? 'Даты вылета' : stay ? 'Даты проживания' : services[mode].dates,
     `<p class="hint" aria-live="polite"></p>
     <div class="month">
       <button type="button" aria-label="Предыдущий месяц">${icon('left')}</button>
@@ -639,14 +680,14 @@ function calendar(mode, saved, show, find, commit) {
       hint.textContent = !start ? 'Выберите один день или период для вылета.' :
         end ? displayRange({ start, end }, true) : displayDate(start, true) + ' · Можно выбрать конец периода.';
     } else if (!start) {
-      hint.textContent = visa ? 'Когда планируете поездку?' : 'Выберите дату вылета.';
+      hint.textContent = visa ? 'Когда планируете поездку?' : stay ? 'Выберите дату заезда.' : 'Выберите дату вылета.';
       if (expired) hint.textContent = 'Прежняя дата уже прошла. ' + hint.textContent;
     } else {
       hint.textContent = displayRange({ start, end }, true);
       if (!visa && !end)
         hint.textContent += air
           ? ' · Выберите дату возвращения или нажмите «В одну сторону».'
-          : ' · Выберите дату возвращения.';
+          : stay ? ' · Выберите дату выезда.' : ' · Выберите дату возвращения.';
     }
     grid.innerHTML =
       days.map((name) => `<span aria-hidden="true">${name}</span>`).join('') +
@@ -670,7 +711,7 @@ function calendar(mode, saved, show, find, commit) {
       grid.append(button);
     }
     done.textContent = air && start && !end ? 'В одну сторону' : 'Готово';
-    done.disabled = Boolean(mode === 'tour' && start && !end);
+    done.disabled = Boolean((mode === 'tour' || stay) && start && !end);
     if (focus) active?.focus({ preventScroll: true });
   }
   function moveMonth(delta, focus = false) {

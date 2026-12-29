@@ -29,7 +29,37 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
-.sc-setup label,
+.sc-field {
+  position: relative;
+  min-width: 0;
+}
+.sc-field > span {
+  display: block;
+  color: var(--letter);
+  font-size: .84rem;
+  font-weight: 550;
+  pointer-events: none;
+}
+.sc-field:has(.sky-picker) > span {
+  position: absolute;
+  top: 11px;
+  left: 45px;
+}
+.sc-field .sky-picker {
+  height: 100%;
+  min-height: 74px;
+  background: var(--soft);
+}
+.sc-field .sky-value {
+  padding-top: 19px;
+}
+.sc-field .sky-picker:disabled {
+  opacity: .78;
+}
+.sc-field .sky-picker:focus-visible, .sc-bar label:focus-within {
+  outline: 3px solid var(--blue);
+  outline-offset: 3px;
+}
 .sc-bar label {
   background: var(--soft);
   padding: 8px 15px 6px;
@@ -52,11 +82,10 @@
   padding: 0;
   width: 100%;
 }
-.sc-setup label:focus-within,
-.sc-bar label:focus-within {
-  outline: 2px solid var(--blue);
+.sc-setup select[hidden], .sc-month select[hidden], .sc-picture [hidden], .sc-links [hidden],
+.sc-requests[hidden], .sc-locations [hidden], .sc-poster [hidden], .sc-alert[hidden], .sc-dates .btn[hidden] {
+  display: none;
 }
-.sc-setup select:focus,
 .sc-bar input:focus {
   outline: 0;
 }
@@ -81,6 +110,45 @@
 }
 .sc-picture:hover img {
   transform: scale(1.035);
+}
+.sc-picture > .icon {
+  z-index: -3;
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 80px;
+  height: 80px;
+  color: #a7ccf1;
+  stroke-width: .9;
+}
+.sc-poster:has(img[hidden]) {
+  background: radial-gradient(ellipse at 80% 6%, #0d75ae, #073859 70%);
+}
+.sc-picture small,
+.sc-poster small {
+  border-radius: 10px;
+  font-size: .78rem;
+  font-weight: 640;
+  line-height: 1.35;
+  padding: 5px 9px;
+  background: #0a213edb;
+  color: white;
+  overflow-wrap: anywhere;
+}
+.sc-picture small {
+  margin: 12px;
+}
+.sc-poster small {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  max-width: calc(100% - 28px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sc-poster:has(small:not([hidden])) {
+  padding-top: 40px;
 }
 .sc-poster:before {
   content: '';
@@ -142,11 +210,11 @@
 .sc-bar {
   justify-content: space-between;
 }
-.sc-month button {
+.sc-month [data-step] {
   background: var(--soft);
   border-radius: 50%;
-  height: 40px;
-  flex: 0 0 40px;
+  height: 44px;
+  flex: 0 0 44px;
   color: var(--blue);
 }
 .sc-month select {
@@ -156,6 +224,16 @@
   width: auto;
   max-width: calc(100% - 95px);
   text-align: center;
+}
+.sc-month .sky-picker {
+  width: auto;
+  min-height: 44px;
+  padding: 6px 10px;
+  font-size: 1.12rem;
+  font-weight: 780;
+  border: 0;
+  text-align: center;
+  background: transparent;
 }
 .sc-week,
 .sc-days {
@@ -172,11 +250,54 @@
   row-gap: 3px;
 }
 .sc-days button {
-  min-height: 40px;
+  min-height: 43px;
   border-radius: 12px;
   position: relative;
   font-weight: 670;
   letter-spacing: -0.012em;
+}
+.sc-days button:focus-visible {
+  z-index: 1;
+  outline-offset: -2px;
+}
+.sc-days .sc-listed::after,
+.sc-marked::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--blue);
+}
+.sc-days .sc-listed::after {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.sc-days .sc-listed[aria-pressed='true']::after {
+  background: #fff;
+}
+.sc-marked::before {
+  display: inline-block;
+  margin: 0 7px 3px 0;
+}
+.sc-schedule,
+.sc-source,
+.sc-alert {
+  font-size: .86rem;
+  line-height: 1.45;
+  color: var(--letter);
+  margin-top: 10px;
+}
+.sc-alert {
+  grid-column: 1/-1;
+  margin: 0;
+  padding: 12px;
+  background: var(--soft);
+  border-radius: 12px;
+}
+.sc-waiting .sc-dates .btn {
+  visibility: hidden;
 }
 .sc-days button[aria-current='date'] {
   color: var(--blue);
@@ -272,6 +393,25 @@
   display: grid;
   gap: 18px;
 }
+.sc-source {
+  margin: -8px 0 18px;
+  min-height: 1.45em;
+}
+.sc-requests {
+  margin-top: 36px;
+}
+.sc-requests p {
+  margin-top: 8px;
+}
+.sc-requests .sc-locations {
+  gap: 10px;
+}
+.sc-atlas .sc-summary {
+  font-size: .94rem;
+  font-weight: 640;
+  color: var(--ink);
+  margin-block: 12px;
+}
 .sc-atlas article {
   grid-template-columns: 34% minmax(0, 1fr);
 }
@@ -307,6 +447,15 @@
   border-radius: 10px;
   font-size: 0.91rem;
   padding: 7px 12px;
+}
+.sc-locations a, .sc-locations button, .sc-links a {
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.sc-locations button {
+  padding-inline: 10px;
 }
 .sc-locations a:hover {
   background: #dceeff;
@@ -362,11 +511,23 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 7px;
   }
-  .sc-setup label {
-    padding: 6px 9px 4px;
+  .sc-field > span {
     font-size: 0.77rem;
   }
-  .sc-setup label:last-child {
+  .sc-field:has(.sky-picker) > span {
+    left: 11px;
+    top: 8px;
+  }
+  .sc-field .sky-picker {
+    min-height: 64px;
+    padding: 8px 10px;
+    gap: 4px;
+    font-size: .91rem;
+  }
+  .sc-field .sky-picker .icon:first-child {
+    display: none;
+  }
+  .sc-field:last-child {
     grid-column: 1/-1;
   }
   .sc-poster > div {
@@ -378,8 +539,10 @@
   .sc-period {
     font-size: 0.83rem;
   }
-  .sc-month select {
-    font-size: 1.04rem;
+  .sc-month .sky-picker {
+    font-size: 1rem;
+    padding: 5px 3px;
+    gap: 5px;
   }
   .sc-home .section-title a .icon {
     display: none;
@@ -400,6 +563,15 @@
   }
   .sc-bar button {
     font-size: 0.81rem;
+  }
+  .sc-month {
+    gap: 2px;
+  }
+  .sc-month .sky-picker {
+    font-size: .92rem;
+  }
+  .sc-field .sky-picker {
+    font-size: .87rem;
   }
 }
 @media (prefers-reduced-motion: reduce) {
