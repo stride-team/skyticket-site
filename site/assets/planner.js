@@ -1267,8 +1267,12 @@
     const selected = country.value || pendingCountry || '';
     const travellers = group();
     const feed = catalogue(now, first);
-    const key = JSON.stringify([selected, travellers, plan.from, plan.to, plan.min, plan.max, first]);
-    if (quotes.key === key && quotes.feed === feed && quotes.directory === sourceCountries) return;
+    const key = JSON.stringify([selected, travellers, plan.from, plan.to, plan.min, plan.max]);
+    // A day change refreshes the catalogue, but is not permission to repeat
+    // a paused request. Keep its queue and deadline if the criteria still apply.
+    const sameDay = quotes.first === first;
+    const keepSearch = quotes.key === key && (sameDay || quotes.failed || quotes.blocked);
+    if (keepSearch && sameDay && quotes.feed === feed && quotes.directory === sourceCountries) return;
     const destinations = selected ? [selected] : sourceCountries;
     const requestedHotel = selected && travellers.hotel && cityKey(tourHotelName(travellers.hotel));
     const needed = !travellers.standard ? destinations : destinations.filter(name => {
@@ -1279,14 +1283,14 @@
         o.nights >= plan.min && o.nights <= plan.max);
     });
     const missingFare = liveOffers !== undefined && needed.length > 0 && (!selected || sourceCountries.includes(selected));
-    if (quotes.key === key && selected && (!travellers.standard || missingFare === quotes.missingFare)) return;
+    if (keepSearch && sameDay && selected && (!travellers.standard || missingFare === quotes.missingFare)) return;
     const config = tourQuotes.criteria(travellers, plan, selected, missingFare, needed);
-    const meta = { key, feed, directory:sourceCountries, total:destinations.length, overview:!selected };
+    const meta = { key, first, feed, directory:sourceCountries, total:destinations.length, overview:!selected };
     // The asynchronous feed can add countries to the initial directory.
     // Reconcile the queue without discarding other pending or finished jobs.
-    if (quotes.key === key && quotes.extend && config.queries && !selected) {
+    if (keepSearch && quotes.extend && config.queries && (!selected || !sameDay)) {
       Object.assign(quotes, meta);
-      quotes.extend(config.queries);
+      if (!selected) quotes.extend(config.queries);
       return;
     }
     resetQuotes();
@@ -1391,13 +1395,14 @@
       const waiting = deadlines.filter(until => until > now);
       run.failed = deadlines.length > 0;
       run.retryAt = run.failed ? Math.min(...deadlines) : 0;
-      run.partialPause = waiting.length > 0 && waiting.length < deadlines.length;
+      run.canContinue = run.blocked && run.queue.some(q => !attempted.has(q.country));
+      run.nextRetryAt = waiting.length ? Math.min(...waiting) : 0;
       if (!waiting.length) return;
       run.cooldown = setTimeout(() => {
         if (quotes !== run || signal.aborted) return;
         syncRetry();
         renderQuoteNote();
-      }, Math.min(Math.min(...waiting) - now + 10, 2147483647));
+      }, Math.min(run.nextRetryAt - now + 10, 2147483647));
     }
     async function checkCountry(query) {
       const name = query.country;
@@ -1555,14 +1560,24 @@
     const hint = quotes.reason || (waiting ? 'Поиск продолжается. Можно передать параметры менеджеру.' : quotes.busy ? checking :
       quotes.incomplete && !quotes.failed ? 'Поиск завершён не полностью. Менеджер уточнит варианты.' : '');
     const retry = !quotes.busy && quotes.failed;
+    const saved = retry && priced
+      ? (cached.length ? 'Результаты последней проверки сохранены.' : 'Найденные варианты сохранены.')
+      : note(cached, 'Цены из последней проверки');
     const failure = retry && !priced && !quotes.examples
-      ? (quotes.hotelOnly ? 'Цены временно недоступны. ' : '') + 'Менеджер уточнит стоимость и наличие мест.'
-      : note(missing, 'Цены временно недоступны');
-    const pause = !retry ? '' : cooling ? 'Повторить поиск можно чуть позже.' :
-      quotes.partialPause ? 'Повтор пока доступен для части стран.' : '';
+      ? (quotes.hotelOnly ? 'Цены временно недоступны.' : 'Менеджер уточнит стоимость и наличие мест.')
+      : retry && quotes.canContinue ? '' : note(missing, 'Цены временно недоступны');
+    let pause = '';
+    if (retry && (cooling || quotes.nextRetryAt > now)) {
+      // Use the visitor's local clock for the action, not Bishkek travel dates.
+      const deadline = new Date(Math.ceil((cooling ? quotes.retryAt : quotes.nextRetryAt) / 1000) * 1000);
+      const date = deadline.toDateString() === new Date(now).toDateString() ? '' :
+        deadline.toLocaleDateString('ru-RU', {day:'numeric', month:'short'}) + ' ';
+      const time = deadline.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'});
+      pause = (cooling ? 'Кнопка станет доступна ' : 'Часть стран можно проверить ') + date + 'в ' + time + '.';
+    }
     const dates = priced && !travellers.standard && !plan.from ? 'Ближайшие 21 день.' : '';
     const nights = priced && !travellers.standard && plan.min === 1 && plan.max === 365 ? '6–14 ночей.' : '';
-    const message = [progress, hint, note(cached, 'Цены из последней проверки'), failure,
+    const message = [progress, hint, saved, failure,
       pause, context, dates, nights,
       !priced && budgetLimit() && 'Бюджет передадим менеджеру.'].filter(Boolean).join(' ');
     const info = get('[data-party-info]');
@@ -1575,7 +1590,8 @@
     quoteAction.hidden = !action;
     quoteAction.disabled = action === 'retry' && cooling;
     quoteAction.textContent = ({ guests: quotes.invalidParty ? 'Изменить состав' : 'Указать возраст', country: 'Выбрать страну',
-      dates: 'Изменить даты', nights: 'Изменить ночи', retry: 'Повторить поиск', request: 'Запросить подбор' })[action] || '';
+      dates: 'Изменить даты', nights: 'Изменить ночи', retry: quotes.canContinue ? 'Продолжить поиск' : 'Повторить поиск',
+      request: 'Запросить подбор' })[action] || '';
     quoteAction.onclick = () => {
       if (action === 'retry') { quotes.retry(); renderLive(true, true); }
       else if (action === 'request') window.quoteTour();

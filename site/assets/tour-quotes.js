@@ -187,9 +187,14 @@ const tourQuotes = (() => {
 
   async function reserve(queries, signal) {
     const rows = new Map();
-    if (!queries.length || queries.some(q => !q.explore || q.hotel)) return rows;
-    const byCountry = new Map(queries.map(q => [q.country,q]));
+    if (!queries.length) return rows;
     const {country, ...shared} = queries[0];
+    // The reserve endpoint sends one set of criteria for every destination.
+    // Skip this optional preview if any query needs a separate calculation.
+    const fields = ['departureCity','adults','dateFrom','dateTo','nightsMin','nightsMax'];
+    if (queries.some(q => !q.explore || q.hotel || q.tourId ||
+        !sameAges(q.ages, shared.ages) || fields.some(key => q[key] !== shared[key]))) return rows;
+    const byCountry = new Map(queries.map(q => [q.country,q]));
     const response = await fetch(api, {
       method:'POST', headers:{'Content-Type':'application/json'}, credentials:'omit', cache:'no-store',
       signal:AbortSignal.any([signal,AbortSignal.timeout(4800)]),
