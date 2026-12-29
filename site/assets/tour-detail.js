@@ -66,7 +66,9 @@
 
   function photoURLs(offer, isQuote) {
     const urls = [offer.image, ...(Array.isArray(offer.images) ? offer.images : [])];
-    return [...new Set(urls.map(src => tourvisorPhoto(src) || (isQuote && tourQuotePhoto(src))).filter(Boolean))];
+    const extra = hotelReference(offer);
+    return [...new Set(urls.map(src => tourvisorPhoto(src) || (isQuote && tourQuotePhoto(src))).filter(Boolean)
+      .concat(extra ? hotelImageURLs(extra) : []))];
   }
 
   // A free-form service list may include exclusions. Only separate, explicit
@@ -309,7 +311,7 @@
   }
 
   function hotelTitle(name) {
-    return name.replace(/\s+[1-5]\s*[*★]$/, '');
+    return tourHotelName(name);
   }
 
   function nights(value) {

@@ -18,13 +18,15 @@ const tourQuotes = (() => {
     }
     const ages = ageList(group);
     if (group.standard && !missingFare) return {};
+    // The supplier's child selector ends at 15. Keep the actual party in
+    // the enquiry instead of silently repricing teenagers as adults.
+    if (ages?.some(age => age > 15)) {
+      return { manualParty:true, reason:'Для семьи с детьми 16–17 лет стоимость и размещение уточнит менеджер.' };
+    }
     if (!['Бишкек', 'Алматы', 'Ташкент'].includes(group.origin)) {
       return { reason: 'Для этого состава или города вылета цену и размещение проверит менеджер.' };
     }
     if (!ages) return { reason: 'Для расчёта укажите возраст каждого ребёнка на дату вылета.', action: 'guests' };
-    if (ages.some(age => age > 15)) {
-      return { reason: 'Для туристов 16–17 лет стоимость поездки уточнит менеджер.' };
-    }
     const query = { adults: group.adults, ages, departureCity: group.origin };
     if (country && group.hotel) query.hotel = tourHotelName(group.hotel);
     if (plan.from) {

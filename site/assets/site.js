@@ -205,11 +205,17 @@ async function combinedCatalog() {
   if (Array.isArray(reserve?.hotels)) {
     hotelDirectory = reserve.hotels.filter(h => typeof h?.country === 'string' && typeof h.hotel === 'string' &&
       h.hotel.trim() && h.hotel.length <= 120 && !/[<>]/.test(h.hotel))
-      .map(({country,hotel,destination,hotelStars,image,description}) =>
-        ({country,hotel,destination,hotelStars,image,description}));
+      .map(({country,hotel,destination,hotelStars,hotelId,image,images,description}) => ({
+        country,hotel,destination,hotelStars,image,description,
+        ...(hotelId && /^[1-9]\d{0,18}$/.test(String(hotelId)) ? {hotelId:String(hotelId)} : {}),
+        images:Array.isArray(images) ? images.filter(src => typeof src === 'string' && src && src.length <= 300).slice(0,5) : [],
+      }));
   }
   if (!primary && !reserve) throw Error('Catalog unavailable');
-  if (!primary) return {sources:reserve.sources,offers:[]};
+  // The directory snapshot also carries unexpired supplemental fares. Use
+  // those when neither full feed was reachable, never over a newer snapshot.
+  if (!primary) return { generatedAt:reserve.generatedAt, sources:reserve.sources,
+    offers:tourFeedOffers(reserve), pendingOffers:reserve.pendingOffers };
   // A full mirror already includes the reserve. Never reintroduce a price
   // from another revision or a pending offer hidden by the current feed.
   if (usingMirror || !reserve?.offers.length || primary.generatedAt !== reserve.generatedAt) return primary;
@@ -297,9 +303,53 @@ const tourvisorMealLabels = new Map(Object.entries({
   'Ультра всё включено': ['uai', 'ультра все включено', 'uai - ультра все включено'],
 }).flatMap(([label, aliases]) => aliases.map((value) => [value, label])));
 
-function tourvisorHotelStars(offer) {
+const tourStarSuffix = /\s+([1-5])(?:\s*[*★]|\s+stars?)$/i;
+function listedStars(offer) {
   if (Number.isInteger(offer.hotelStars) && offer.hotelStars >= 1 && offer.hotelStars <= 5) return offer.hotelStars;
-  return Number(clean(offer.hotel).match(/\s([1-5])\s*[*★]$/)?.[1] || 0);
+  return Number(clean(offer.hotel || '').match(tourStarSuffix)?.[1] || 0);
+}
+// Join only presentation fields. A name by itself is ambiguous even within
+// one country. Never import a date, rate or availability from this index.
+let hotelSource, hotelIndex;
+function hotelIdentity(offer) {
+  const norm = s => typeof s === 'string' ? clean(s).normalize('NFC').toLowerCase() : '';
+  const name = norm(tourHotelName(offer.hotel));
+  const area = norm(offer.destination).replace(/[ ,·]+\d[\d ]* *м до моря$/u,'').replace(/горящий тур$/u,'').trim();
+  return name && area && offer.country ? JSON.stringify([offer.country,name,area]) : '';
+}
+function hotelReference(offer) {
+  if (!offer?.hotel || !offer.country) return;
+  if (hotelSource !== hotelDirectory) {
+    hotelSource = hotelDirectory;
+    hotelIndex = new Map();
+    for (const hotel of hotelDirectory) {
+      const id = hotelIdentity(hotel);
+      if (id) hotelIndex.set(id,hotelIndex.has(id) ? null : hotel);
+    }
+  }
+  const match = hotelIndex.get(hotelIdentity(offer));
+  if (!match || (match.hotelId && offer.hotelId && String(match.hotelId) !== String(offer.hotelId))) return;
+  const a = listedStars(offer), b = listedStars(match);
+  if (a && b && a !== b) return;
+  return match;
+}
+function tourvisorHotelStars(offer) {
+  return listedStars(offer) || listedStars(hotelReference(offer) || {});
+}
+function hotelImageURLs(offer) {
+  const result = new Set();
+  for (const src of [offer.image, ...(Array.isArray(offer.images) ? offer.images.slice(0,12) : [])]) {
+    if (typeof src !== 'string' || src.length > 300) continue;
+    const safe = tourvisorPhoto(src) || (!/\/reg-/i.test(src) &&
+      /^https:\/\/static\.tourvisor\.ru\/hotel_pics\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.(?:jpe?g|png|webp)$/i.test(src) && src);
+    if (safe) result.add(safe);
+  }
+  return [...result];
+}
+function hotelPhotosFor(offer) {
+  const entry = hotelReference(offer);
+  const own = hotelImageURLs(offer);
+  return entry && entry !== offer ? [...new Set(own.concat(hotelImageURLs(entry)))] : own;
 }
 
 function tourvisorMealName(offer) {
@@ -593,7 +643,7 @@ function partyInputs(form, initial, ages) {
 
 // The directory remains usable before the feed arrives and without a connection.
 // A resort belongs to its country. Equal names in different countries stay separate.
-const tourHotelName = name => clean(name || '').replace(/\s+[1-5]\s*[*★]$/, '');
+const tourHotelName = name => clean(name || '').replace(tourStarSuffix, '');
 function bookingPlaces(feed, rows = feed ? tourFeedOffers(feed) : [], countries = tourFeedCountries(feed)) {
   const names = new Set(countries);
   for (const row of rows) {

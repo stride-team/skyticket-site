@@ -66,26 +66,36 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
     const curated = new Set(stays.map(h => key(h.country, h.name)));
     const byHotel = new Map();
     for (const row of rows.concat(reserveHotels())) {
-      const id = key(row.country, row.hotel);
-      if (curated.has(id)) continue;
-      const item = byHotel.get(id) || { cities:new Set(), stars:0, photo:'' };
-      for (const city of tourResorts(row)) item.cities.add(city);
-      item.stars ||= tourvisorHotelStars(row);
-      item.photo ||= tourvisorPhoto(row.image);
+      if (curated.has(key(row.country, row.hotel))) continue;
+      const cities = tourResorts(row);
+      const id = JSON.stringify([hotelIdentity(row) || key(row.country,row.hotel), String(row.hotelId || '')]);
+      const item = byHotel.get(id) || { country:row.country, name:tourHotelName(row.hotel),
+        resort:cities.join(', '), city:cities[0], stars:0, images:[] };
+      const stars = listedStars(row);
+      if (stars && item.stars && item.stars !== stars) continue;
+      item.stars ||= stars;
+      if (item.images.length < 5)
+        item.images = [...new Set(item.images.concat(hotelImageURLs(row)))].slice(0,5);
       byHotel.set(id, item);
     }
     const hotels = [];
-    for (const place of directory.hotels) {
-      const item = byHotel.get(key(place.country, place.hotel));
-      if (!item) continue;
-      const h = { country:place.country, name:place.hotel, resort:[...item.cities].join(', ') };
-      hotels.push({ ...h, indexed:searchable(h), stars:item.stars, photo:item.photo });
+    const counts = new Map();
+    for (const h of byHotel.values()) {
+      const k = key(h.country,h.name);
+      counts.set(k,(counts.get(k) || 0) + 1);
     }
+    for (const h of byHotel.values()) {
+      const distinguish = counts.get(key(h.country,h.name)) > 1;
+      hotels.push({ ...h, indexed:searchable(h), photo:h.images[0] || '', matchResort:distinguish && h.city });
+    }
+    hotels.sort((a,b)=>a.name.localeCompare(b.name,'ru'));
     return { countries:directory.countries, hotels };
   }
   function exactTour(h) {
-    if (window.plannerLink) return window.plannerLink({ ...trip, country:h.country, q:h.name, exactHotel:true });
+    if (window.plannerLink) return window.plannerLink({ ...trip, country:h.country, q:h.name, exactHotel:true,
+      ...(h.matchResort ? {resort:h.matchResort} : {}) });
     const params = new URLSearchParams({ country:h.country, q:h.name, exactHotel:'1' });
+    if (h.matchResort) params.set('resort',h.matchResort);
     for (const key of ['adults','kids','origin']) if (trip[key]) params.set(key, trip[key]);
     return '/goryashchie-tury/?' + params;
   }
@@ -346,7 +356,11 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
           const img = new Image();
           img.alt = '';
           img.loading = 'lazy';
-          img.onerror = () => img.remove();
+          let next = 1;
+          img.onerror = () => {
+            if (next < h.images.length) img.src = h.images[next++];
+            else img.remove();
+          };
           img.src = h.photo;
           thumb.append(img);
         }
@@ -418,7 +432,7 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
         (!country || h.country === country) && (!stars.length || stars.includes(String(h.stars))) &&
         terms.every(term => h.indexed.includes(term)));
       if (sort.value === 'stars') filtered.sort((a, b) => b.stars - a.stars);
-      if (sort.value === 'photos') filtered.sort((a, b) => Number(!!b.photo) - Number(!!a.photo));
+      if (sort.value === 'photos') filtered.sort((a, b) => b.images.length - a.images.length);
       listing.replaceChildren();
       section.hidden = !filtered.length;
       if (filtered.length) appendHotels();

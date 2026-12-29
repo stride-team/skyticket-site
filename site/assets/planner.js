@@ -829,7 +829,7 @@
     const source = offer.priceBasis === 'party' ? quotes.offers : liveOffers;
     return source?.some((current) => current.id === offer.id && current.price === offer.price && validLive(current, now, first));
   }
-  const hotelTitle = (name) => name.replace(/\s+[1-5]\s*[*★]$/, '');
+  const hotelTitle = tourHotelName;
   const hotelKey = (name) => cityKey(hotelTitle(name));
   // The feed's id identifies an individual offer, not a hotel. Group only within
   // the same location and keep every matching date/room/board combination.
@@ -863,9 +863,9 @@
       add({ country:stay.country, hotel:stay.name, destination:stay.resort, hotelStars:stay.stars,
         description:stay.features.slice(0, 4).join(' · ') }, stay);
     }
-    for (const { country, hotel, destination, resorts, hotelStars, image, description } of rows) {
+    for (const { country, hotel, destination, resorts, hotelStars, hotelId, image, images, description } of rows) {
       if (!hotel || !country) continue;
-      add({ country, hotel, destination, resorts, hotelStars, image, description });
+      add({ country, hotel, destination, resorts, hotelStars, hotelId, image, images, description });
     }
     const compare = sort === 'country' || sort === 'stars' ? liveOrders[sort] : liveOrders.az;
     return [...hotels.values()].sort((a,b) => compare(a.offer, b.offer) || liveOrders.az(a.offer, b.offer));
@@ -1025,7 +1025,7 @@
   function fillHotel(card, offer, stay) {
     const photo = one(card, 'img');
     const media = one(card, '.stay-image');
-    const sourcePhoto = stay?.pic || tourvisorPhoto(offer.image) || tourQuotePhoto(offer.image);
+    const sources = [...new Set([stay?.pic, ...hotelPhotosFor(offer)].filter(Boolean))];
     const destinationImage = offer.country === 'Турция' && resortNames(offer).includes('Стамбул')
       ? '/assets/istanbul.webp' : destinationImages.get(offer.country);
     const place = tourvisorPlace(offer);
@@ -1044,18 +1044,16 @@
       photo.alt = alt;
       badge.textContent = label;
     };
-    photo.onerror = () => {
-      const src = photo.getAttribute('src');
-      if (src === fallback) return;
-      if (src === sourcePhoto && destinationImage) {
-        setImage(destinationImage, 'Иллюстрация направления');
-      } else {
-        setImage(fallback, 'Иллюстрация поездки');
-      }
-    };
-    if (sourcePhoto) setImage(sourcePhoto, 'Фото отеля', hotelTitle(offer.hotel));
-    else if (destinationImage) setImage(destinationImage, 'Иллюстрация направления');
-    else setImage(fallback, 'Иллюстрация поездки');
+    let nextPhoto = 0;
+    function showNext() {
+      if (nextPhoto < sources.length) return setImage(sources[nextPhoto++], 'Фото отеля', hotelTitle(offer.hotel));
+      if (destinationImage && destinationImage !== fallback && nextPhoto++ === sources.length)
+        return setImage(destinationImage, 'Иллюстрация направления');
+      photo.onerror = null;
+      setImage(fallback, 'Иллюстрация поездки');
+    }
+    photo.onerror = showNext;
+    showNext();
     photo.hidden = false;
     return place;
   }
@@ -1227,6 +1225,13 @@
   // Reuse the same validated snapshot for the cards, filters and coverage.
   // Refresh it when the feed, day, requested window or first expiry changes.
   let market;
+  // Cross-source IDs differ. An incoming price only supersedes a quote for
+  // the same stay, not all verified dates or hotels in that destination.
+  function fareKey(offer) {
+    return JSON.stringify([offer.country, cityKey(tourHotelName(offer.hotel)),
+      tourResorts(offer).map(cityKey).sort(), offer.departureDate, offer.nights,
+      tourvisorMealName(offer), offer.room || '', offer.flight || '', offer.operator || '', offer.program || '']);
+  }
   function catalogue(now, first) {
     const windowKey = [first, plan.from, plan.to, plan.min, plan.max].join('/');
     if (market && market.source === liveOffers && market.key === windowKey && now < market.until) return market;
@@ -1240,16 +1245,25 @@
       if ((!plan.from || (offer.departureDate >= plan.from && offer.departureDate <= plan.to)) &&
           offer.nights >= plan.min && offer.nights <= plan.max) covered.add(offer.country);
     }
-    market = { source:liveOffers, key:windowKey, until, rows, covered, destinations };
+    // Most renders need only the country list. Build the exact comparison
+    // index once, only if a quote overlaps the two-adult catalogue.
+    let fares;
+    function represents(offer) {
+      if (!covered.has(offer.country)) return false;
+      fares ??= new Set(rows.map(fareKey));
+      return fares.has(fareKey(offer));
+    }
+    market = { source:liveOffers, key:windowKey, until, rows, covered, destinations, represents };
     return market;
   }
   function visibleOffers(active, now, first) {
     const feed = catalogue(now, first);
     const travellers = group();
-    if (!travellers.standard || travellers.hotel) return active.length ? active : feed.rows;
-    // A refresh can bring prices for a previously missing country. The
-    // catalogue and live search have different IDs for the same tour.
-    return active.length ? feed.rows.concat(active.filter(o => !feed.covered.has(o.country))) : feed.rows;
+    if (!travellers.standard) return active.length ? active : feed.rows;
+    if (!active.length) return feed.rows;
+    const rows = travellers.hotel ? feed.rows.filter(o =>
+      cityKey(tourHotelName(o.hotel)) === cityKey(tourHotelName(travellers.hotel))) : feed.rows;
+    return rows.concat(active.filter(o => !feed.represents(o)));
   }
   const quoteInfo = get('.pl-quote-info');
   const quoteAction = get('[data-party-action]');
@@ -1272,20 +1286,34 @@
     // a paused request. Keep its queue and deadline if the criteria still apply.
     const sameDay = quotes.first === first;
     const keepSearch = quotes.key === key && (sameDay || quotes.failed || quotes.blocked);
-    if (keepSearch && sameDay && quotes.feed === feed && quotes.directory === sourceCountries) return;
+    const requestedResort = selected && travellers.standard ? (resort.value || pendingResort || '') : '';
+    if (keepSearch && sameDay && quotes.feed === feed && quotes.directory === sourceCountries &&
+        quotes.requestedResort === requestedResort) return;
     const destinations = selected ? [selected] : sourceCountries;
     const requestedHotel = selected && travellers.hotel && cityKey(tourHotelName(travellers.hotel));
     const needed = !travellers.standard ? destinations : destinations.filter(name => {
       if (!feed.covered.has(name)) return true;
-      if (!requestedHotel) return false;
-      return !feed.rows.some(o => o.country === name && cityKey(tourHotelName(o.hotel)) === requestedHotel &&
+      if (!requestedHotel && !requestedResort) return false;
+      return !feed.rows.some(o => o.country === name &&
+        (!requestedHotel || cityKey(tourHotelName(o.hotel)) === requestedHotel) &&
+        (!requestedResort || tourResorts(o).some(place=>resortName(place).toLowerCase() === resortName(requestedResort).toLowerCase())) &&
         (!plan.from || (o.departureDate >= plan.from && o.departureDate <= plan.to)) &&
         o.nights >= plan.min && o.nights <= plan.max);
     });
     const missingFare = liveOffers !== undefined && needed.length > 0 && (!selected || sourceCountries.includes(selected));
-    if (keepSearch && sameDay && selected && (!travellers.standard || missingFare === quotes.missingFare)) return;
+    const meta = { key, first, feed, directory:sourceCountries, total:destinations.length,
+      overview:!selected, requestedResort };
+    if (keepSearch && sameDay && selected && (!travellers.standard || missingFare === quotes.missingFare)) {
+      Object.assign(quotes,meta);
+      return;
+    }
     const config = tourQuotes.criteria(travellers, plan, selected, missingFare, needed);
-    const meta = { key, first, feed, directory:sourceCountries, total:destinations.length, overview:!selected };
+    if (keepSearch && travellers.standard && !missingFare && quotes.extend && quotes.offers.some(o =>
+        validLive(o, now, first) && !feed.represents(o))) {
+      Object.assign(quotes,meta);
+      quotes.extend([]);
+      return;
+    }
     // The asynchronous feed can add countries to the initial directory.
     // Reconcile the queue without discarding other pending or finished jobs.
     if (keepSearch && quotes.extend && config.queries && (!selected || !sameDay)) {
@@ -1542,7 +1570,8 @@
     const overview = allCountries && quotes.queue;
     const checking = (priced ? 'Ищем ещё туры' : 'Проверяем цены') +
       (!allCountries && quotes.busy ? ' · ' + (country.value || pendingCountry) : '') + '.';
-    const context = quotes.hotelOnly ?
+    const context = quotes.manualPreferences ? 'Условия тура учтём как пожелания, пока показываем только отели.' :
+      quotes.hotelOnly ?
       (!quotes.busy && !quotes.failed && !quotes.incomplete && !quotes.reason ? 'По выбранным условиям нет туров с ценой. Менеджер уточнит варианты.' : '') :
       priced ? (overview && !quotes.busy && !quotes.failed ? 'Выберите страну, чтобы увидеть больше вариантов.' : '') :
       !quotes.examples ? '' :
@@ -1584,14 +1613,14 @@
     if (info.textContent !== message) info.textContent = message;
     quoteInfo.hidden = !message;
     quoteInfo.classList.toggle('is-checking', Boolean(quotes.busy));
-    const action = quotes.action || (retry ? 'retry' : waiting ? 'request' :
+    const action = quotes.action || (retry ? 'retry' : waiting || quotes.manualParty ? 'request' :
       allCountries && !quotes.reason ? 'country' : '');
     invite.hidden = action === 'request' && !quotes.examples && !quotes.visiblePrice;
     quoteAction.hidden = !action;
     quoteAction.disabled = action === 'retry' && cooling;
     quoteAction.textContent = ({ guests: quotes.invalidParty ? 'Изменить состав' : 'Указать возраст', country: 'Выбрать страну',
       dates: 'Изменить даты', nights: 'Изменить ночи', retry: quotes.canContinue ? 'Продолжить поиск' : 'Повторить поиск',
-      request: 'Запросить подбор' })[action] || '';
+      request: quotes.manualParty ? 'Запросить расчёт' : 'Запросить подбор' })[action] || '';
     quoteAction.onclick = () => {
       if (action === 'retry') { quotes.retry(); renderLive(true, true); }
       else if (action === 'request') window.quoteTour();
@@ -1651,17 +1680,20 @@
       if (flight.value && tourvisorFlightName(offer.flight) !== flight.value) return false;
       return matchesHotel(offer, { destination, requestedResort, exactHotel, query, stars, chosen });
     });
-    const selection = selectLiveWindow(matching, plan);
+    // In a manual enquiry a pair's fare can identify a hotel, never a
+    // room, departure, or price for this family.
+    const selection = quotes.manualParty ? {offers:[]} : selectLiveWindow(matching, plan);
     const destination = country.value || pendingCountry;
     // Only hotel attributes are known in the directory. Do not imply fares
     // satisfy budget, board, flight or amenity constraints that we cannot verify.
-    const showDirectory = (!selection.offers.length || (examples && quotes.failed)) &&
-      !legacyFeatures.length && !meal.value && !pendingMeal && !flight.value && !maxPrice &&
-      !pendingDestination && !quotes.action && liveOffers !== undefined &&
-      (quotes.failed || quotes.incomplete || destination || chosen || query || liveFetchFailed);
+    const hotelFiltersOnly = !legacyFeatures.length && !meal.value && !pendingMeal && !flight.value;
+    const showDirectory = !pendingDestination && !quotes.action && liveOffers !== undefined &&
+      (quotes.manualParty || (hotelFiltersOnly && !maxPrice && (!selection.offers.length || (examples && quotes.failed)) &&
+        (quotes.failed || quotes.incomplete || destination || chosen || query || liveFetchFailed)));
     const directory = showDirectory ? directoryGroups(reserveHotels().concat(examples ? matching : []),
       { destination, requestedResort, exactHotel, query, stars, chosen }, selectedOrder) : [];
     quotes.hotelOnly = directory.length > 0;
+    quotes.manualPreferences = quotes.manualParty && quotes.hotelOnly && !hotelFiltersOnly;
     const nearby = !quotes.hotelOnly && selection.mode === 'nearby';
     const priceOption = order.querySelector('[value="price"]');
     priceOption.disabled = examples || quotes.hotelOnly;

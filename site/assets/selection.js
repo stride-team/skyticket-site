@@ -277,7 +277,7 @@ const tourSelection = (() => {
       const get = selector => first(card, selector);
       const data = offer || item;
       const group = groupOf(item);
-      const name = data.hotel.replace(/\s+[1-5]\s*[*★]$/, '');
+      const name = tourHotelName(data.hotel);
       const stars = tourvisorHotelStars(data);
       const place = tourvisorPlace(data);
       const day = displayDate(data.departureDate, true);
