@@ -1092,6 +1092,12 @@
   background: white;
 }
 .pl-rooms h3 {font-size: 1.15rem; letter-spacing: -.02em;}
+.pl-room-head {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;}
+.pl-room-count {display:inline-flex;gap:4px;background:var(--soft);padding:4px;border-radius:16px;}
+.pl-room-count button {background:transparent;min-height:44px;padding:0 16px;border-radius:12px;font-size:.9rem;font-weight:700;color:var(--blue);}
+.pl-room-count button[aria-pressed="true"] {background:var(--blue);color:white;}
+.pl-room-count button:disabled {cursor:default;opacity:.72;}
+@media (max-width:460px){.pl-room-count {width:100%;} .pl-room-count button {flex:1;padding:0 6px;}}
 .pl-rooms p {font-size: .9rem; line-height: 1.55; margin: 6px 0; color: var(--letter);}
 .pl-rooms .btn {min-height: 44px; margin-top: 12px; white-space: normal;}
 .pl-rooms .pl-room-plan {display:grid; grid-template-columns: repeat(auto-fit,minmax(min(230px,100%),1fr)); gap: 8px; margin: 12px 0;}
