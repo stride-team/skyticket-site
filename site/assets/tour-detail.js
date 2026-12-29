@@ -305,7 +305,7 @@
       room: text('room'), meal: tourvisorMealName(offer), operator: text('operator'), price: availablePrice ? offer.price : null, expiresAt,
       images: photoURLs(offer, exactQuote),
       hotelRating: rating > 0 && rating <= 5 ? rating.toLocaleString('ru-RU') : '',
-      hotelDescription: text('hotelDescription') || text('description'), flights, services: text('services'),
+      hotelDescription: tourHotelDescription(offer), flights, services: text('services'),
       baggage: text('baggage'), transfer: text('transfer'), insurance: text('insurance'),
     };
   }

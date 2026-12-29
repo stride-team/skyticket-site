@@ -336,6 +336,16 @@ function hotelReference(offer) {
 function tourvisorHotelStars(offer) {
   return listedStars(offer) || listedStars(hotelReference(offer) || {});
 }
+function tourHotelDescription({ hotelDescription, description }) {
+  for (const value of [hotelDescription, description]) {
+    if (typeof value !== 'string') continue;
+    const text = clean(value);
+    if (!text || /^описание отеля временно отсутствует(?:\. вед[её]тся добавление информации)?\.?$/iu.test(text) ||
+        /^пока без подробностей об отеле, но вы можете ознакомиться с условиями поездки\.?$/iu.test(text)) continue;
+    return text;
+  }
+  return '';
+}
 function hotelImageURLs(offer) {
   const result = new Set();
   for (const src of [offer.image, ...(Array.isArray(offer.images) ? offer.images.slice(0,12) : [])]) {

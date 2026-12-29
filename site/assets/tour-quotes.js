@@ -69,7 +69,7 @@ const tourQuotes = (() => {
       destination: text(detail ? raw.destination : raw.resort), departureDate: raw.date, nights: raw.nights,
       room: text(raw.room), meal: text(raw.meal), flight: text(raw.flight), operator: text(raw.operator),
       hotelRating: Number.isFinite(raw.rating) ? raw.rating : 0, hotelStars: raw.stars,
-      description: text(raw.description), program: condition(raw.program), services: condition(raw.services),
+      description: tourHotelDescription(raw), program: condition(raw.program), services: condition(raw.services),
       baggage: condition(raw.baggage), transfer: condition(raw.transfer), insurance: condition(raw.insurance),
       flights: Array.isArray(raw.flights) ? raw.flights.map(condition).filter(Boolean) : [],
       image: images[0] || '', images,

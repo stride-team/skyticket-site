@@ -863,9 +863,9 @@
       add({ country:stay.country, hotel:stay.name, destination:stay.resort, hotelStars:stay.stars,
         description:stay.features.slice(0, 4).join(' · ') }, stay);
     }
-    for (const { country, hotel, destination, resorts, hotelStars, hotelId, image, images, description } of rows) {
+    for (const { country, hotel, destination, resorts, hotelStars, hotelId, image, images, hotelDescription, description } of rows) {
       if (!hotel || !country) continue;
-      add({ country, hotel, destination, resorts, hotelStars, hotelId, image, images, description });
+      add({ country, hotel, destination, resorts, hotelStars, hotelId, image, images, hotelDescription, description });
     }
     const compare = sort === 'country' || sort === 'stars' ? liveOrders[sort] : liveOrders.az;
     return [...hotels.values()].sort((a,b) => compare(a.offer, b.offer) || liveOrders.az(a.offer, b.offer));
@@ -1063,7 +1063,7 @@
     const card = directoryCard.content.firstElementChild.cloneNode(true);
     const place = fillHotel(card, offer, stay);
     const details = one(card, '[data-card-details]');
-    details.textContent = offer.description || '';
+    details.textContent = tourHotelDescription(offer);
     details.hidden = !details.textContent;
     if (stay) {
       const detailsLink = one(card, '[data-directory-link]');
@@ -1592,8 +1592,11 @@
     const saved = retry && priced
       ? (cached.length ? 'Результаты последней проверки сохранены.' : 'Найденные варианты сохранены.')
       : note(cached, 'Цены из последней проверки');
+    const groupPriceMissing = !travellers.standard && !cooling && !quotes.canContinue &&
+      (travellers.kids > 0 || travellers.adults > 2);
     const failure = retry && !priced && !quotes.examples
-      ? (quotes.hotelOnly ? 'Цены временно недоступны.' : 'Менеджер уточнит стоимость и наличие мест.')
+      ? (groupPriceMissing ? 'Не удалось подтвердить цену для всей группы. Менеджер проверит варианты размещения.' :
+        quotes.hotelOnly ? 'Цены временно недоступны.' : 'Менеджер уточнит стоимость и наличие мест.')
       : retry && quotes.canContinue ? '' : note(missing, 'Цены временно недоступны');
     let pause = '';
     if (retry && (cooling || quotes.nextRetryAt > now)) {
