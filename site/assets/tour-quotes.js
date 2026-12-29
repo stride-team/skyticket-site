@@ -12,9 +12,9 @@ const tourQuotes = (() => {
   const condition = value => /^(?:н\s*\/\s*д|нет данных|неизвестно|не указано|n\/?a|unknown|[-–—])$/iu.test(text(value)) ? '' : text(value);
   const ageList = group => childAgeValues(group.ages, group.kids);
 
-  function criteria(group, plan, country, missingFare = false) {
+  function criteria(group, plan, country, missingFare = false, destinations = tourFeedCountries()) {
     const ages = ageList(group);
-    if (group.standard && (!country || !missingFare)) return {};
+    if (group.standard && !missingFare) return {};
     if (group.adults > 6 || group.kids > 3 || !['Бишкек', 'Алматы', 'Ташкент'].includes(group.origin)) {
       return { reason: 'Для этого состава или города вылета цену и размещение проверит менеджер.' };
     }
@@ -35,7 +35,9 @@ const tourQuotes = (() => {
       query.nightsMin = plan.min;
       if (plan.max !== 365) query.nightsMax = plan.max;
     }
-    return { queries: (country ? [country] : ['ОАЭ', 'Египет']).map(name =>
+    // Use the whole directory, including sources without a catalogue price.
+    // A selected country uses the detailed search instead of the overview.
+    return { queries: (country ? [country] : [...new Set(destinations)]).map(name =>
       ({ ...query, country: name, ...(!country && { explore: true }) })) };
   }
 
@@ -113,6 +115,12 @@ const tourQuotes = (() => {
       if (response.status === 503 && job?.error === 'busy' && retries++ < 2) {
         await pause(5000, signal);
         continue;
+      }
+      if (response.status === 429 || (response.status === 503 && job?.error === 'busy')) {
+        const seconds = Number(response.headers?.get('Retry-After'));
+        throw Object.assign(Error('Queue busy'), {
+          retryAfter:Number.isSafeInteger(seconds) && seconds > 0 ? seconds : 5,
+        });
       }
       if (!response.ok || !/^[0-9a-f]{32}$/.test(job?.id) || (url !== api && url !== api + '/' + job.id) ||
           !['queued', 'running', 'partial', 'done'].includes(job.state)) throw Error('Quote unavailable');
