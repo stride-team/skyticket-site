@@ -5,7 +5,10 @@ const tourSelectionModel = (() => {
   const prefix = '#v1.';
   const maxLength = 4096;
   const utf8 = new TextEncoder();
-  const validId = (id) => typeof id === 'string' && /^tourvisor-[a-f0-9]{24}$/.test(id);
+  const validId = (id) => typeof id === 'string' && /^(?:tourvisor-[a-f0-9]{24}|quote-[1-9]\d{0,18})$/.test(id);
+  const isQuote = item => item.id.startsWith('quote-');
+  // The same reference hotel may be discussed for different parties.
+  const key = ({ id, group }) => group ? [id, group.origin, group.adults, group.kids].join('|') : id;
   const validDay = (day) => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) &&
     Number.isFinite(Date.parse(day)) && iso(new Date(day)) === day;
 
@@ -22,7 +25,7 @@ const tourSelectionModel = (() => {
     const hotel = label(raw.hotel, 144);
     const country = label(raw.country, 48);
     if (!hotel || !country) return null;
-    return {
+    const item = {
       id: raw.id,
       hotel,
       country,
@@ -30,8 +33,16 @@ const tourSelectionModel = (() => {
       hotelStars: tourvisorHotelStars(raw),
       departureDate: raw.departureDate,
       nights: raw.nights,
-      image: tourvisorPhoto(raw.image),
+      image: isQuote(raw) ? '' : tourvisorPhoto(raw.image),
     };
+    if (raw.group !== undefined) {
+      const { adults, kids, origin } = raw.group || {};
+      if (!Number.isInteger(adults) || adults < 1 || adults > 99 ||
+          !Number.isInteger(kids) || kids < 0 || kids > 99 ||
+          typeof origin !== 'string' || origin !== clean(origin) || !validDepartureCity(origin)) return null;
+      if (adults !== 2 || kids || origin !== 'Бишкек') item.group = { adults, kids, origin };
+    }
+    return item;
   }
 
   function base64(bytes) {
@@ -45,7 +56,8 @@ const tourSelectionModel = (() => {
     return result;
   }
 
-  // Each key packs a 12-byte offer ID and optional 32-byte photo hash.
+  // Legacy keys pack a 12-byte feed ID and optional 32-byte photo hash.
+  // A quote uses a distinct 20-character key so its full decimal ID survives.
   // Keep binary keys separate from the UTF-8 labels to avoid encoding them twice.
   // No URL, price, operator notes or customer information travels in this list.
   function encode(items) {
@@ -56,13 +68,27 @@ const tourSelectionModel = (() => {
     for (const raw of items) {
       const item = snapshot(raw);
       if (!item) return '';
-      if (seen.has(item.id)) continue;
-      seen.add(item.id);
-      const hex = item.id.slice('tourvisor-'.length) + item.image.slice(-68, -4);
-      keys.push(base64(hex.match(/../g).map((pair) => parseInt(pair, 16))));
-      rows.push([item.hotel, item.country, item.destination, item.hotelStars, item.departureDate, item.nights]);
+      if (seen.has(key(item))) continue;
+      seen.add(key(item));
+      if (isQuote(item)) {
+        keys.push('q' + item.id.slice(6).padStart(19, '0'));
+      } else {
+        const hex = item.id.slice('tourvisor-'.length) + item.image.slice(-68, -4);
+        keys.push(base64(hex.match(/../g).map((pair) => parseInt(pair, 16))));
+      }
+      const row = [item.hotel, item.country, item.destination, item.hotelStars, item.departureDate, item.nights];
+      if (item.group) row.push(item.group.adults, item.group.kids, item.group.origin);
+      rows.push(row);
     }
-    const hash = prefix + keys.join('.') + '.' + base64(utf8.encode(JSON.stringify(rows)));
+    const pack = () => prefix + keys.join('.') + '.' + base64(utf8.encode(JSON.stringify(rows)));
+    let hash = pack();
+    // Fallback photos and resort names can be recovered from the provider.
+    // Never truncate a party, a travel date or an ID to fit the link.
+    if (hash.length > maxLength) {
+      keys.forEach((value, i) => { if (value.length === 59) keys[i] = value.slice(0, 16); });
+      for (const row of rows) row[2] = '';
+      hash = pack();
+    }
     return hash.length <= maxLength ? hash : '';
   }
 
@@ -77,17 +103,23 @@ const tourSelectionModel = (() => {
       if (!Array.isArray(rows) || rows.length !== keys.length) return [];
       const unique = new Map();
       for (const [index, row] of rows.entries()) {
-        if (!Array.isArray(row) || row.length !== 6) return [];
-        const [hotel, country, destination, hotelStars, departureDate, nights] = row;
+        if (!Array.isArray(row) || (row.length !== 6 && row.length !== 9)) return [];
+        const [hotel, country, destination, hotelStars, departureDate, nights, adults, kids, origin] = row;
+        const group = row.length === 9 ? { adults, kids, origin } : undefined;
         if (!Number.isInteger(hotelStars) || hotelStars < 0 || hotelStars > 5 || typeof destination !== 'string') return [];
-        const packed = bytes(keys[index]);
-        if (packed.length !== 12 && packed.length !== 44) return [];
-        const hex = Array.from(packed, (byte) => byte.toString(16).padStart(2, '0')).join('');
-        const id = 'tourvisor-' + hex.slice(0, 24);
-        const image = packed.length === 44 ? tourFeedOrigin() + '/data/tourvisor-images/' + hex.slice(24) + '.jpg' : '';
-        const item = snapshot({ id, hotel, country, destination, hotelStars, departureDate, nights, image });
+        let id, image = '';
+        if (/^q\d{19}$/.test(keys[index])) {
+          id = 'quote-' + keys[index].slice(1).replace(/^0+/, '');
+        } else {
+          const packed = bytes(keys[index]);
+          if (packed.length !== 12 && packed.length !== 44) return [];
+          const hex = Array.from(packed, (byte) => byte.toString(16).padStart(2, '0')).join('');
+          id = 'tourvisor-' + hex.slice(0, 24);
+          if (packed.length === 44) image = tourFeedOrigin() + '/data/tourvisor-images/' + hex.slice(24) + '.jpg';
+        }
+        const item = snapshot({ id, hotel, country, destination, hotelStars, departureDate, nights, image, group });
         if (!item || item.hotel !== hotel || item.country !== country || item.destination !== destination) return [];
-        if (!unique.has(id)) unique.set(id, item);
+        if (!unique.has(key(item))) unique.set(key(item), item);
       }
       return [...unique.values()];
     } catch {
@@ -95,7 +127,7 @@ const tourSelectionModel = (() => {
     }
   }
 
-  function resolve(items, feed) {
+  function resolve(items, feed, quotes = new Map()) {
     const first = today();
     const now = Date.now();
     const online = Array.isArray(feed?.offers);
@@ -111,7 +143,17 @@ const tourSelectionModel = (() => {
     return items.map((item) => {
       const unavailable = (status) => ({ item, offer: null, status });
       if (item.departureDate <= first) return unavailable('past');
-      if (!online) return unavailable('offline');
+      if (isQuote(item)) {
+        if (!quotes.has(key(item))) return unavailable('checking');
+        const offer = quotes.get(key(item));
+        if (!offer || offer.id !== item.id || offer.priceBasis !== 'party' ||
+            offer.departureDate !== item.departureDate || offer.nights !== item.nights ||
+            !(Date.parse(offer.expiresAt) > now) || !snapshot(offer)) return unavailable('pending');
+        if (offer.price == null) return { item, offer, status: 'pending' };
+        if (!Number.isFinite(offer.price) || offer.price <= 0) return unavailable('pending');
+        return { item, offer, status: 'live' };
+      }
+      if (!online) return unavailable(item.group ? 'pending' : 'offline');
       const held = pending.has(item.id);
       const offer = held ? pending.get(item.id) : offers.get(item.id);
       if (!offer || offer.departureDate !== item.departureDate || !snapshot(offer) ||
@@ -120,11 +162,11 @@ const tourSelectionModel = (() => {
           typeof offer.observedAt !== 'string' || typeof offer.expiresAt !== 'string' ||
           offer.priceBasis !== 'two_adults' || !(Date.parse(offer.observedAt) <= now) ||
           !(Date.parse(offer.expiresAt) > now)) return unavailable('missing');
-      if (held) return { item, offer: offer.price == null ? offer : { ...offer, price: null }, status: 'pending' };
+      if (held || item.group) return { item, offer: offer.price == null ? offer : { ...offer, price: null }, status: 'pending' };
       if (!Number.isFinite(offer.price) || offer.price <= 0) return unavailable('missing');
       return { item, offer, status: 'live' };
     });
   }
 
-  return { limit, snapshot, encode, decode, resolve };
+  return { limit, isQuote, key, snapshot, encode, decode, resolve };
 })();

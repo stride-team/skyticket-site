@@ -18,7 +18,7 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
     trip.start = query.get('start');
     trip.end = query.get('end');
   }
-  if (/^[\p{L}][\p{L} .’'–-]{0,49}$/u.test(query.get('origin') || '')) trip.origin = query.get('origin');
+  if (/^[\p{L}][\p{L}\p{M} '‘’–.-]{0,49}$/u.test(query.get('origin') || '')) trip.origin = query.get('origin');
   for (const k of ['adults', 'kids']) {
     if (/^\d{1,2}$/.test(query.get(k)) && (k === 'kids' || +query.get(k) > 0)) trip[k] = +query.get(k);
   }
@@ -111,12 +111,6 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
         accommodation: true,
       });
     });
-  });
-  const tourSearch = catalog?.querySelector('[data-tour-catalog]');
-  tourSearch?.addEventListener('click', () => {
-    const selected = catalog.querySelector('[name=country]').value;
-    const inputs = tripData();
-    if (window.plannerLink) tourSearch.href = window.plannerLink({ ...inputs, dest: selected || inputs.dest });
   });
   function bindSwipe(node, change) {
     let start;
@@ -231,6 +225,19 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
     const panel = catalog.querySelector('#stay-filters');
     const checks = Array.from(panel.querySelectorAll('input[type=checkbox]'));
     const picks = (k) => checks.filter((f) => f.checked && f.name === k).map((f) => f.value);
+    const tourSearch = catalog.querySelector('[data-tour-catalog]');
+    function updateTourLink() {
+      if (!window.plannerLink) return;
+      const inputs = tripData();
+      tourSearch.href = window.plannerLink({
+        ...inputs,
+        dest: field.country.value || inputs.dest,
+        q: field.q.value.trim(),
+        stars: picks('stars').map(Number),
+      });
+    }
+    // planner.js runs after this script. Keep a real href for new tabs too.
+    document.addEventListener('DOMContentLoaded', updateTourLink, { once: true });
     const count = catalog.querySelector('[data-total]');
     const recentKey = 'skyticket.recent.v1';
     let recent = [];
@@ -330,6 +337,7 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
           .filter(Boolean)
           .join(' · ') + ' — параметры для расчёта цены';
       window.refreshStayLinks();
+      updateTourLink();
     }
     function updateTrip(next) {
       for (const k of Object.keys(trip)) delete trip[k];

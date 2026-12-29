@@ -115,7 +115,8 @@ body:has(.ts-dock:not([hidden])) { padding-bottom: calc(90px + env(safe-area-ins
 .ts-heading { gap: 14px; }
 .ts h1 { font-size: clamp(1.8rem, 3.4vw, 3.6rem); }
 .ts-flight { width: clamp(54px, 6.8vw, 110px); color: var(--blue); }
-.ts-header p:not(:empty) { margin-top: 7px; font-weight: 640; }
+.ts-header > div:first-child { min-width: 0; }
+.ts-header p:not(:empty) { margin-top: 7px; font-weight: 640; overflow-wrap: anywhere; }
 .ts-tools { gap: 12px; }
 .ts-view {
   display: flex;
@@ -209,7 +210,8 @@ body:has(.ts-dock:not([hidden])) { padding-bottom: calc(90px + env(safe-area-ins
 .ts-date { font-size: .95rem; font-weight: 730; gap: 6px; }
 .ts-date .icon { width: 18px; color: var(--blue); margin-right: 2px; }
 .ts-date [data-length]::before { content: '·'; margin-right: 6px; }
-.ts-body .ts-terms { margin-top: 6px; line-height: 1.45; }
+.ts-body .ts-terms, .ts-body .ts-party { margin-top: 6px; line-height: 1.45; }
+.ts-body .ts-party { color: var(--ink); font-weight: 660; }
 .ts-fare { margin-top: auto; padding-top: 18px; align-items: baseline; gap: 3px 7px; }
 .ts-fare strong {
   color: var(--ink);
@@ -227,7 +229,7 @@ body:has(.ts-dock:not([hidden])) { padding-bottom: calc(90px + env(safe-area-ins
   .ts-compact .ts-card { flex-direction: row; }
   .ts-compact .ts-media { flex: 0 0 26%; aspect-ratio: auto; min-height: 180px; }
   .ts-compact .ts-body { display: grid; grid-template-columns: 1fr auto; align-content: center; column-gap: 12px; }
-  .ts-compact .ts-geo, .ts-compact h2, .ts-compact .ts-date, .ts-compact .ts-terms { grid-column: 1; }
+  .ts-compact .ts-geo, .ts-compact h2, .ts-compact .ts-date, .ts-compact .ts-terms, .ts-compact .ts-party { grid-column: 1; }
   .ts-compact .ts-fare { grid-area: 1 / 2 / 3; justify-content: end; padding-top: 0; }
   .ts-compact .ts-actions { grid-area: 3 / 2 / 5; justify-content: end; }
   .ts-compact .ts-actions .btn { flex: initial; padding: 10px 16px; margin-top: 6px; }
@@ -270,7 +272,9 @@ body:has(.ts-dock:not([hidden])) { padding-bottom: calc(90px + env(safe-area-ins
   .ts-compact h2 { margin-block: 5px; font-size: 1.05rem; text-wrap: pretty; }
   .ts-compact .ts-geo .stay-stars { font-size: .78rem; }
   .ts-compact .ts-date .icon { display: none; }
-  .ts-compact .ts-terms, .ts-compact .ts-fare, .ts-compact .ts-actions { grid-column: 1 / -1; }
+  .ts-compact .ts-terms, .ts-compact .ts-party, .ts-compact .ts-fare, .ts-compact .ts-actions { grid-column: 1 / -1; }
+  .ts-compact .ts-party { font-size: .84rem; margin-top: 10px; }
+  .ts-compact .ts-party:not([hidden]) + .ts-terms { margin-top: 4px; }
   .ts-compact .ts-terms { font-size: .82rem; margin-top: 10px; }
   .ts-compact .ts-fare { padding-top: 6px; }
   .ts-compact .ts-fare strong { font-size: 1.24rem; }

@@ -7,6 +7,7 @@
   const formatAmount = new Intl.NumberFormat('ru-KG', { maximumFractionDigits: 0 });
   const nights = { one: 'ночь', few: 'ночи', many: 'ночей' };
   const dayMs = 86_400_000;
+  const validPlace = value => /^[\p{L}][\p{L}\p{M} '‘’–.-]{0,49}$/u.test(value);
   let sequence = 0;
 
   function isDate(value) {
@@ -32,14 +33,15 @@
     const end = start && isDate(get('end')) && get('end') > start ? get('end') : '';
     const origin = get('origin');
     const country = get('country');
+    const mode = get('mode');
     return {
       start,
       end,
       adults: count('adults', 2),
       kids: count('kids', 0),
-      origin: /^[\p{L}][\p{L}\p{M} .’'–-]{0,49}$/u.test(origin) ? origin : cities[0],
-      country: /^[\p{L}][\p{L}\p{M} .’'–-]{0,49}$/u.test(country) ? country : '',
-      flight: !options.accommodation && (options.hot || get('mode') !== 'hotel'),
+      origin: validPlace(origin) ? origin : cities[0],
+      country: validPlace(country) ? country : '',
+      flight: options.accommodation ? mode === 'tour' : Boolean(options.hot) || mode !== 'hotel',
     };
   }
 
@@ -86,8 +88,11 @@
 
   function mount(root, options, dialog) {
     const id = 'enq' + ++sequence;
-    const accommodation = Boolean(options.accommodation);
-    const hot = !accommodation && Boolean(options.hot);
+    const prefs = initial(options);
+    // A direct hotel visit starts with accommodation only. An explicit tour
+    // from the directory keeps its flight and the option to change it.
+    const accommodation = Boolean(options.accommodation) && !prefs.flight;
+    const hot = !options.accommodation && Boolean(options.hot);
     const names = (options.names || []).map((name) => clean(String(name))).filter(Boolean);
     const planning = typeof options.onApply === 'function';
     const title = planning
@@ -99,7 +104,6 @@
           : names.length > 1 ? 'Сравнить стоимость' : 'Ваша поездка';
     const phone = root.dataset.phone || document.querySelector('a.chat')?.pathname.slice(1) || '996705685252';
     const find = (selector) => root.querySelector(selector);
-    const prefs = initial(options);
     const cityId = id + '-cities';
     const countryId = id + '-countries';
     const headingId = id + '-title';
@@ -223,7 +227,9 @@
     syncMode();
     for (const field of [fields.departure, fields.destination].filter(Boolean)) {
       const validate = () => {
-        const invalid = (field.required || field.value) && !/\p{L}/u.test(field.value);
+        const invalid = field === fields.departure
+          ? !validPlace(clean(field.value))
+          : Boolean(field.value) && !/\p{L}/u.test(field.value);
         field.setCustomValidity(invalid ? 'Укажите название города или страны.' : '');
       };
       field.oninput = validate;

@@ -16,6 +16,8 @@
     const empty = atlas.querySelector('.sc-empty');
     const cards = [...atlas.querySelectorAll('[data-nation]')];
     const tabs = [...atlas.querySelectorAll('[data-season]')];
+    // Setting link.href makes the attribute absolute after the initial season.
+    const calendarLinks = atlas.querySelectorAll('a[href^="/kalendar-turov/"]');
     const normalize = (value) =>
       value
         .toLowerCase()
@@ -31,13 +33,18 @@
         card.hidden = !terms.some((term) => normalize(term).includes(value));
       }
       empty.hidden = cards.some((el) => !el.hidden);
+      const search = empty.querySelector('a');
+      if (search) {
+        const term = filter.value.trim().slice(0, 75);
+        search.href = '/goryashchie-tury/' + (term ? '?destination=' + encodeURIComponent(term) : '');
+      }
     }
     function select(id) {
       for (const tab of tabs) tab.setAttribute('aria-pressed', String(+tab.dataset.season === id));
       for (const tip of atlas.querySelectorAll('[data-tip]')) tip.hidden = +tip.dataset.tip !== id;
       const offset = Array.from({ length: 12 }, (_, n) => n).find((n) => season(first + n) === id);
       const month = iso(new Date(Date.UTC(year, first + offset, 1))).slice(0, 7);
-      for (const link of atlas.querySelectorAll('a[href^="/kalendar-turov/"]')) {
+      for (const link of calendarLinks) {
         const url = new URL(link.href);
         url.searchParams.set('month', month);
         link.href = url.href;

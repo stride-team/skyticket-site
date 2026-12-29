@@ -19,6 +19,9 @@ const tourSelection = (() => {
   let lastPicked = '';
   let refreshPage;
   const first = (el, selector) => el.querySelector(selector);
+  const groupOf = item => item.group ? { ...item.group, standard: false, ages: '' } :
+    { adults: 2, kids: 0, origin: 'Бишкек', standard: true, ages: '' };
+  const describe = group => (group.origin === 'Бишкек' ? 'Из Бишкека' : 'Вылет — ' + group.origin) + ' · ' + party(group);
 
   if (shared || portable) {
     items = model.decode(location.hash.replace(/^#draft\./, '#'));
@@ -63,29 +66,32 @@ const tourSelection = (() => {
   }
 
   function showPicked(button) {
-    const active = items.some(item => item.id === button.dataset.pick);
+    const active = items.some(item => model.key(item) === button.dataset.selectionKey);
     button.setAttribute('aria-pressed', String(active));
     first(button, 'span').textContent = active ? 'В подборке' : 'В подборку';
     button.title = active ? 'Убрать из подборки' : 'Добавить в подборку';
   }
 
-  function connect(button, offer) {
-    const item = model.snapshot(offer);
+  function connect(button, offer, group) {
+    const item = model.snapshot({ ...offer, group });
     button.hidden = shared || !item;
     if (button.hidden) return;
     button.dataset.pick = item.id;
+    button.dataset.selectionKey = model.key(item);
     showPicked(button);
     button.onclick = () => {
       sync();
-      const selected = items.some(other => other.id === item.id);
-      if (!selected && items.length >= model.limit) {
+      const selected = items.some(other => model.key(other) === model.key(item));
+      const next = selected ? items.filter(other => model.key(other) !== model.key(item)) : [...items, item];
+      if (!selected && !model.encode(next)) {
         const note = first(dock, '[data-pick-note]');
         note.hidden = false;
-        note.textContent = 'Уже 8 туров. Уберите один, чтобы добавить другой.';
+        note.textContent = items.length >= model.limit ? 'Уже 8 туров. Уберите один, чтобы добавить другой.' :
+          'Ссылка слишком длинная. Уберите один тур, чтобы добавить другой.';
         return;
       }
       lastPicked = item.id;
-      save(selected ? items.filter(other => other.id !== item.id) : [...items, item]);
+      save(next);
     };
   }
 
@@ -147,7 +153,8 @@ const tourSelection = (() => {
   update();
   return {
     connect,
-    includesDetail: id => !location.hash || items.some(item => item.id === id),
+    includesDetail: id => !location.hash || items.some(item => item.id === id &&
+      String(tourPartyParams(groupOf(item))) === String(tourPartyParams(tourParty(params)))),
     returnLink: () => path + (shared && !portable ? '?view=client' + location.hash : draftFragment()),
   };
 
@@ -171,8 +178,10 @@ const tourSelection = (() => {
     const money = new Intl.NumberFormat('ru-KG');
     const frequency = 5 * 60 * 1000;
     let feed;
+    let commonGroup;
+    const quotes = new Map();
     let lastCheck = 0;
-    let loading = false;
+    let loading;
     let timer;
     let copied;
 
@@ -181,10 +190,12 @@ const tourSelection = (() => {
       preview.href = address;
       const message = new URL('https://wa.me/');
       const hotels = items.map((item, index) =>
-        (index + 1) + '. ' + item.hotel + ' · ' + displayDate(item.departureDate));
+        (index + 1) + '. ' + item.hotel + ' · ' + displayDate(item.departureDate) +
+        (commonGroup ? '' : ' · ' + describe(groupOf(item))));
       message.searchParams.set('text', [
-        'Здравствуйте! Вот ваша подборка туров из Бишкека для двоих.',
-        '', ...hotels, '', 'Фото, условия и актуальные цены', address,
+        'Здравствуйте! Вот ваша подборка туров.',
+        ...(commonGroup ? [describe(commonGroup)] : []),
+        '', ...hotels, '', 'Фото и условия поездки', address,
       ].join('\n'));
       send.href = message.href;
     }
@@ -242,7 +253,7 @@ const tourSelection = (() => {
 
     function picture(card, data, name) {
       const img = first(card, 'img');
-      const photo = tourvisorPhoto(data.image);
+      const photo = model.isQuote(data) ? tourQuotePhoto(data.image) : tourvisorPhoto(data.image);
       const destination = pictures.get(data.country);
       const fallback = '/assets/wing.webp';
       const caption = first(card, '[data-caption]');
@@ -265,6 +276,7 @@ const tourSelection = (() => {
     function showCard(card, { item, offer, status }) {
       const get = selector => first(card, selector);
       const data = offer || item;
+      const group = groupOf(item);
       const name = data.hotel.replace(/\s+[1-5]\s*[*★]$/, '');
       const stars = tourvisorHotelStars(data);
       const place = tourvisorPlace(data);
@@ -282,6 +294,8 @@ const tourSelection = (() => {
       get('[data-place]').textContent = place;
       get('[data-day]').textContent = day;
       get('[data-length]').textContent = length;
+      get('[data-party]').hidden = !!commonGroup && group.standard;
+      get('[data-party]').textContent = describe(group);
       get('[data-terms]').hidden = !terms;
       get('[data-terms]').textContent = terms;
       const remove = get('[data-remove]');
@@ -289,14 +303,16 @@ const tourSelection = (() => {
       if (!shared) {
         remove.setAttribute('aria-label', 'Убрать из подборки ' + name);
         remove.onclick = () => {
-          const index = items.findIndex(other => other.id === item.id);
-          save(items.filter(other => other.id !== item.id));
+          const index = items.indexOf(item);
+          save(items.filter(other => other !== item));
           const next = list.children[Math.min(index, items.length - 1)];
           (next ? first(next, '[data-remove]') : first(empty, 'a')).focus({ preventScroll: true });
         };
       }
       const price = status === 'live' ? money.format(offer.price) + ' сом' : '';
+      const basis = group.standard ? 'за двоих' : group.adults + group.kids === 1 ? 'за одного' : 'за всех';
       const states = {
+        checking: 'Проверяем цену…',
         past: 'Дата вылета прошла',
         missing: 'Тура нет в каталоге',
         pending: 'Цена по запросу',
@@ -305,7 +321,10 @@ const tourSelection = (() => {
       card.dataset.state = status;
       get('[data-price]').textContent = price || states[status];
       get('[data-basis]').hidden = !price;
-      const detail = catalog + 'tur/?id=' + item.id + '&returnTo=selection' + (shared ? location.hash : draftFragment());
+      get('[data-basis]').textContent = basis;
+      const query = tourPartyParams(group);
+      const page = catalog + 'tur/?id=' + item.id + (query.size ? '&' + query : '');
+      const detail = page + '&returnTo=selection' + (shared ? location.hash : draftFragment());
       const details = get('[data-details]');
       details.hidden = !offer;
       for (const link of [details, get('[data-name]'), get('[data-photo]')]) {
@@ -322,9 +341,9 @@ const tourSelection = (() => {
         otherDates ? 'Здравствуйте! Подберите, пожалуйста, другие даты для этого отеля.' :
           'Здравствуйте! Мне понравился тур из подборки. Подтвердите, пожалуйста, цену и наличие мест.',
         name + (stars ? ' ' + stars + '★' : '') + ' · ' + place,
-        'Из Бишкека · ' + day + ' · ' + length + ' · 2 взрослых', terms,
-        price && 'Цена на сайте — ' + price + ' за двоих.',
-        offer && location.origin + catalog + 'tur/?id=' + item.id,
+        day + ' · ' + length + ' · ' + describe(group), terms,
+        price && 'Цена на сайте — ' + price + ' ' + basis + '.',
+        offer && location.origin + page,
       ].filter(Boolean).join('\n'));
       ask.href = inquiry.href;
     }
@@ -332,36 +351,62 @@ const tourSelection = (() => {
     function render() {
       clearTimeout(timer);
       if (!items.length) return;
-      const rows = model.resolve(items, feed);
-      let next = lastCheck + frequency;
+      const rows = model.resolve(items, feed, quotes);
+      let next = loading ? Infinity : lastCheck + frequency;
       rows.forEach((row, index) => {
         showCard(list.children[index], row);
         if (row.offer) next = Math.min(next, Date.parse(row.offer.expiresAt), bishkekMidnight(row.item.departureDate));
       });
-      network.hidden = feed !== null;
-      first(network, 'span').textContent = 'Не удалось проверить цены. Показываем отели из подборки.';
+      const failed = items.some(item => model.isQuote(item) ? quotes.get(model.key(item)) === null : feed === null);
+      network.hidden = !failed;
+      first(network, 'span').textContent = 'Не все цены удалось проверить. Их можно уточнить у менеджера.';
       const unavailable = find('[data-unavailable]');
       unavailable.hidden = shared || !rows.some(row => row.status === 'missing' || row.status === 'past');
-      reload.disabled = loading;
-      if (!document.hidden && !loading) timer = setTimeout(check, Math.max(0, next - Date.now()));
+      reload.disabled = !!loading;
+      if (!document.hidden && Number.isFinite(next)) {
+        timer = setTimeout(loading ? render : check, Math.max(0, next - Date.now()));
+      }
+    }
+
+    async function checkFeed(signal) {
+      try {
+        const response = await fetch(tourFeedURL(), {
+          cache: 'no-cache', signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+        });
+        if (!response.ok) throw new Error('Tour feed unavailable');
+        const result = await response.json();
+        if (!signal.aborted) feed = Array.isArray(result?.offers) ? result : null;
+      } catch {
+        if (!signal.aborted) feed = null;
+      }
+      if (!signal.aborted) render();
     }
 
     async function check() {
       if (!items.length || loading) return;
-      loading = true;
+      loading = new AbortController();
+      const { signal } = loading;
       lastCheck = Date.now();
-      render();
-      try {
-        const response = await fetch(tourFeedURL(), { cache: 'no-cache', signal: AbortSignal.timeout(12000) });
-        if (!response.ok) throw new Error('Tour feed unavailable');
-        const result = await response.json();
-        feed = Array.isArray(result?.offers) ? result : null;
-      } catch {
-        feed = null;
-      } finally {
-        loading = false;
-        render();
+      const queue = items.filter(item => model.isQuote(item) && item.departureDate > today());
+      // Two independent workers update cards as soon as a verified quote arrives.
+      // A slow lookup must never block prices from the regular feed.
+      async function worker() {
+        while (!signal.aborted && queue.length) {
+          const item = queue.shift();
+          let offer;
+          try {
+            offer = await tourQuotes.detail(item.id, groupOf(item), signal);
+          } catch { /* A manager can still confirm this offer. */ }
+          if (signal.aborted) return;
+          quotes.set(model.key(item), offer || null);
+          render();
+        }
       }
+      render();
+      await Promise.all([items.some(item => !model.isQuote(item)) && checkFeed(signal), worker(), worker()]);
+      if (signal.aborted) return;
+      loading = null;
+      render();
     }
 
     function resume() {
@@ -372,21 +417,25 @@ const tourSelection = (() => {
     reload.onclick = check;
     document.addEventListener('visibilitychange', resume);
     window.addEventListener('pageshow', resume);
-    window.addEventListener('online', () => { if (!feed) void check(); });
+    window.addEventListener('online', () => { if (!network.hidden) void check(); });
 
     refreshPage = () => {
       const count = items.length;
       const word = { one: 'тур', few: 'тура', many: 'туров' }[plural.select(count)];
+      commonGroup = count ? groupOf(items[0]) : null;
+      if (count && items.some(item => describe(groupOf(item)) !== describe(commonGroup))) commonGroup = null;
+      loading?.abort();
+      loading = null;
       copiedState(false);
       feedback.hidden = manual.hidden = network.hidden = find('[data-unavailable]').hidden = true;
       find('[data-share-tools]').hidden = find('[data-editor]').hidden = shared || !count;
-      find('[data-description]').textContent = count ? count + ' ' + word + ' · Из Бишкека · 2 взрослых' : '';
+      find('[data-description]').textContent = count ? count + ' ' + word + (commonGroup ? ' · ' + describe(commonGroup) : '') : '';
       const warning = find('[data-storage-warning]');
       warning.hidden = shared || !!storage || !count;
       warning.textContent = 'Хранилище недоступно. Скопируйте ссылку перед уходом со страницы.';
       const note = find('[data-footnote]');
       note.hidden = !count;
-      note.textContent = shared ? 'Цены указаны за двоих. Менеджер SkyTicket подтвердит стоимость и наличие мест.' :
+      note.textContent = shared ? 'Менеджер SkyTicket подтвердит итоговую стоимость и наличие мест для каждого варианта.' :
         'В подборке может быть до 8 туров. Изменения видны только по новой ссылке.';
       empty.hidden = !!count;
       list.replaceChildren();
@@ -403,7 +452,7 @@ const tourSelection = (() => {
         if (!storage) find('[data-add-more]').href = catalog + draftFragment();
       }
       for (const item of items) list.append(template.cloneNode(true));
-      if (feed === undefined && !loading) void check();
+      if (items.some(item => model.isQuote(item) ? !quotes.has(model.key(item)) : feed === undefined)) void check();
       else render();
     };
   }

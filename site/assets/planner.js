@@ -25,6 +25,8 @@
     }
     if (t.adults && t.adults !== 2) q.set('adults', t.adults);
     if (t.kids) q.set('kids', t.kids);
+    if (t.q) q.set('q', t.q);
+    for (const star of t.stars || []) if (/^[1-5]$/.test(star)) q.append('stars', star);
     if (valid(t.start) && t.start >= today()) {
       q.set('from', t.start);
       q.set('to', t.start);
@@ -205,12 +207,12 @@
       to,
       min,
       max: between(params.get('max'), min, 365, 365),
-      adults: between(params.get('adults'), 1, 99, 2),
-      kids: between(params.get('kids'), 0, 99, 0),
-      ages: '',
+      ...tourParty(params),
     };
   }
   let plan = readPlan(current);
+  const group = () => ({ adults: plan.adults, kids: plan.kids, ages: plan.ages, origin: origin.value,
+    standard: origin.value === 'Бишкек' && plan.adults === 2 && !plan.kids });
   let liveResorts = new Map();
   const resortKey = (name) => clean(name).toLowerCase();
   const sameResort = (a, b) => resortKey(a) === resortKey(b);
@@ -232,10 +234,9 @@
     }
     setSelect(resort, currentName || selected);
   }
-  const validCity = city => /^[\p{L}][\p{L}\p{M} '‘’–.-]{0,49}$/u.test(city);
+  const validCity = validDepartureCity;
   function hydrate() {
-    const city = current.get('origin') || '';
-    origin.value = validCity(city) ? city : 'Бишкек';
+    origin.value = plan.origin;
 
     setSelect(country, current.get('country'));
     setSelect(resort, current.get('resort'));
@@ -270,7 +271,7 @@
   let livePage = readPage(current);
   function detailReturnId() {
     const id = location.hash.slice(1) || history.state?.liveTour;
-    return /^tourvisor-[0-9a-f]{24}$/.test(id) ? id : '';
+    return /^(?:tourvisor-[0-9a-f]{24}|quote-[1-9]\d{0,18})$/.test(id) ? id : '';
   }
   let tourToRestore = detailReturnId();
   function pageURL(page) {
@@ -379,6 +380,7 @@
         return false;
       }
       origin.value = departureCities.find(name => cityKey(name) === cityKey(city)) || city;
+      rememberTourAges(group());
       modal.close();
       render();
     }
@@ -421,7 +423,7 @@
     const status = one(form, '[role=status]');
     function fill() {
       const query = cityKey(input?.value || '');
-      const options = [...select.options].filter(option => !query || cityKey(option.textContent).includes(query));
+      const options = [...select.options].filter(option => !option.disabled && (!query || cityKey(option.textContent).includes(query)));
       const selected = select.selectedOptions[0];
       const focused = document.activeElement;
       const previous = choices.contains(focused) ? focused.textContent : '';
@@ -556,9 +558,11 @@
     dialog(
       'Туристы',
       `<div>${counter('adults', 'Взрослые', 1)}${counter('kids', 'Дети', 0)}</div>
-      <label>Возраст детей на дату вылета<input name="ages" placeholder="Например, 4 и 7 лет" maxlength="70" autocomplete="off"></label>${applyButton}`,
+      <label>Возраст детей на дату вылета<input name="ages" placeholder="Например, 4 и 7 лет" maxlength="70" autocomplete="off">
+        <small>Для расчёта в Tourvisor укажите возраст каждого ребёнка в годах. Для младенца до года укажите 0.</small></label>${applyButton}`,
       () => {
         Object.assign(plan, { adults: +a.value, kids: +k.value, ages: +k.value ? clean(ages.value) : '' });
+        rememberTourAges(group());
         render();
       },
     );
@@ -612,14 +616,16 @@
       if (h) names = [h.name + ' · ' + h.country + ', ' + h.resort];
     }
     const request = offer ? [
-      'Интересует горящий тур из Бишкека.',
+      'Интересует тур. Город вылета — ' + origin.value + '.',
       names[0],
       'Дата вылета — ' + displayDate(offer.departureDate, true),
       offerDuration(offer),
-      '2 взрослых',
-      offer.room,
+      party(plan) + (plan.kids && plan.ages ? ' · возраст детей — ' + plan.ages : ''),
+      (group().standard || offer.priceBasis === 'party') && offer.room,
       tourvisorMealName(offer),
-      'Цена в каталоге — ' + livePrice(offer),
+      offer.priceBasis === 'party' && 'Номер тура — ' + offer.id.slice(6),
+      group().standard || offer.priceBasis === 'party' ? 'Цена в каталоге — ' + livePrice(offer) : 'Рассчитайте стоимость и размещение для нашей группы.',
+      budgetLimit() && 'Бюджет на всех — до ' + money.format(budgetLimit()) + ' сом',
     ].filter(Boolean).join('\n') : summary(names);
     const question = 'Подскажите, пожалуйста, какие услуги входят в тур, есть ли места и сколько поездка стоит на всех.';
     const text = 'Здравствуйте, SkyTicket!\n' + request + '\n' + question;
@@ -656,6 +662,7 @@
   };
   function tourURL(offer, returnTo) {
     const params = new URLSearchParams({ id: offer.id });
+    for (const [key, value] of tourPartyParams(group())) params.set(key, value);
     if (returnTo) params.set('back', pageURL(livePage));
     if (returnTo === 'results') params.set('returnTo', 'results');
     return '/goryashchie-tury/tur/?' + params;
@@ -759,7 +766,8 @@
   function currentLiveOffer(offer) {
     const now = Date.now();
     const first = today();
-    return liveOffers?.some((current) => current.id === offer.id && current.price === offer.price && validLive(current, now, first));
+    const source = offer.priceBasis === 'party' ? quotes.offers : liveOffers;
+    return source?.some((current) => current.id === offer.id && current.price === offer.price && validLive(current, now, first));
   }
   const hotelTitle = (name) => name.replace(/\s+[1-5]\s*[*★]$/, '');
   const hotelKey = (name) => cityKey(hotelTitle(name));
@@ -891,23 +899,30 @@
       summary.replaceChildren();
       return;
     }
+    if (!group().standard && cheapest.priceBasis !== 'party') {
+      summary.textContent = (nearby ? 'Похожие туры' : 'Варианты туров') + ' · ' + party(plan);
+      return;
+    }
     const label = nearby ? 'Похожие туры' : count === groups.length ? 'Туры' : offerLabel(count);
     const price = document.createElement('a');
     price.textContent = (count > 1 ? 'от ' : '') + livePrice(cheapest);
     // This fare can belong to a hotel many pages away. Return to the summary.
     price.href = tourURL(cheapest, 'results');
     price.title = 'Открыть тур в ' + hotelTitle(cheapest.hotel);
-    summary.replaceChildren(count > 1 ? label + ' ' : '', price, ' за двоих');
+    const basis = group().standard ? ' за двоих' : plan.adults + plan.kids === 1 ? ' за одного' : ' за всех · ' + party(plan);
+    summary.replaceChildren(count > 1 ? label + ' ' : '', price, basis);
   }
 
   function liveTourCard({ offer }) {
     const item = document.createElement('li');
     item.id = offer.id;
     const card = liveCard.content.firstElementChild.cloneNode(true);
-    tourSelection.connect(one(card, '[data-pick]'), offer);
+    const travellers = group();
+    const byRequest = !travellers.standard && offer.priceBasis !== 'party';
+    tourSelection.connect(one(card, '[data-pick]'), offer, travellers);
     const photo = one(card, 'img');
     const media = one(card, '.stay-image');
-    const sourcePhoto = tourvisorPhoto(offer.image);
+    const sourcePhoto = tourvisorPhoto(offer.image) || tourQuotePhoto(offer.image);
     const destinationImage = offer.country === 'Турция' && resortNames(offer).includes('Стамбул')
       ? '/assets/istanbul.webp' : destinationImages.get(offer.country);
     const links = all(card, '[data-view]');
@@ -920,12 +935,16 @@
     one(card, '[data-location]').textContent = place;
     one(card, 'h3 [data-view]').textContent = hotelTitle(offer.hotel);
     const flightName = tourvisorFlightName(offer.flight);
-    one(card, '[data-flight]').textContent = 'Из Бишкека' + (flightName ? ' · ' + flightName.toLowerCase() + ' рейс' : '');
+    const originLabel = travellers.origin === 'Бишкек' ? 'Из Бишкека' : 'Вылет · ' + travellers.origin;
+    one(card, '[data-flight]').textContent = byRequest && travellers.origin !== 'Бишкек'
+      ? travellers.origin + ' · вылет по запросу' : originLabel + (flightName ? ' · ' + flightName.toLowerCase() + ' рейс' : '');
     one(card, '[data-stay]').textContent = displayDate(offer.departureDate, true) + ' · ' + offerDuration(offer);
     const details = one(card, '[data-card-details]');
-    details.textContent = [offer.room, tourvisorMealName(offer)].filter(Boolean).join(' · ');
+    details.textContent = [tourvisorMealName(offer), !byRequest && offer.room].filter(Boolean).join(' · ');
     details.hidden = !details.textContent;
-    one(card, '[data-live-price]').textContent = livePrice(offer);
+    one(card, '[data-live-price]').textContent = byRequest ? 'Цена по запросу' : livePrice(offer);
+    one(card, '[data-fare-party]').textContent = travellers.standard ? 'за двоих' : party(travellers);
+    if (byRequest) one(card, '[data-inquire]').lastChild.textContent = 'Узнать цену';
     one(card, '[data-inquire]').onclick = () => window.quoteTour([offer.hotel + ' · ' + place], offer);
     const share = one(card, '[data-send-link]');
     share.setAttribute('aria-label', 'Поделиться туром в ' + offer.hotel);
@@ -1013,8 +1032,102 @@
     go(livePage + 1, 'Следующая страница', '›', true);
   }
 
+  // Keep the catalogue usable during a search. Only results from the latest
+  // set of parameters can replace it, and only until their own expiry time.
+  let quotes = { offers: [] };
+  const quoteInfo = get('.pl-quote-info');
+  const quoteAction = get('[data-party-action]');
+  const defaultNote = get('.pl-note').textContent;
+  function resetQuotes() {
+    clearTimeout(quotes.timer);
+    clearTimeout(quotes.expiry);
+    quotes.controller?.abort();
+    quotes = { offers: [] };
+  }
+  function syncQuotes() {
+    const selected = country.value || pendingCountry;
+    const config = tourQuotes.criteria(group(), plan, selected);
+    const key = JSON.stringify(config);
+    if (quotes.key === key) return;
+    resetQuotes();
+    const run = quotes;
+    Object.assign(run, config, { key });
+    if (!config.queries || pendingDestination) {
+      if (pendingDestination) run.key = null;
+      return;
+    }
+    run.controller = new AbortController();
+    const signal = run.controller.signal;
+    run.busy = true;
+    const parts = new Map();
+    function accept(name, rows) {
+      if (quotes !== run || signal.aborted || !rows.length) return;
+      parts.set(name, rows);
+      run.offers = [...parts.values()].flat();
+      clearTimeout(run.expiry);
+      const deadline = Math.min(...run.offers.map(o => Date.parse(o.expiresAt)));
+      run.expiry = setTimeout(() => {
+        if (quotes !== run) return;
+        if (!run.busy) run.key = null;
+        render(true);
+      }, Math.max(0, deadline - Date.now() + 10));
+      render(true);
+    }
+    run.timer = setTimeout(async () => {
+      for (const query of run.queries) {
+        if (signal.aborted) return;
+        run.checking = query.country;
+        renderQuoteNote();
+        try {
+          const rows = await tourQuotes.search(query, signal, rows => accept(query.country, rows));
+          accept(query.country, rows);
+        } catch {
+          if (signal.aborted) return;
+          run.failed = true;
+          break;
+        }
+      }
+      if (quotes !== run) return;
+      run.busy = false;
+      render(true);
+    }, 400);
+  }
+  function renderQuoteNote() {
+    const travellers = group();
+    get('.pl-note').textContent = travellers.standard ? defaultNote :
+      'Вылет · ' + travellers.origin + ' · ' + party(plan) +
+        (plan.kids && plan.ages ? ' · возраст детей — ' + plan.ages : '') + '. Стоимость и места подтвердит менеджер.';
+    quoteInfo.hidden = travellers.standard;
+    if (travellers.standard) return;
+    const priced = quotes.offers.some(o => validLive(o, Date.now(), today()));
+    const allCountries = !country.value && !pendingCountry;
+    const checking = 'Проверяем цены' + (quotes.checking ? ' · ' + quotes.checking : '') + '.';
+    const context = priced ? (allCountries ? 'Популярные направления — ОАЭ и Египет.' : '') :
+      quotes.reason ? 'Показываем примеры туров.' :
+      quotes.busy ? 'Пока можно посмотреть отели.' :
+      'Это примеры туров. Менеджер уточнит размещение, вылет и цену для вас.';
+    const hint = quotes.reason || (quotes.busy ? checking :
+      quotes.failed && priced ? 'Цены есть не по всем направлениям.' : '');
+    const dates = priced && !plan.from ? 'Ближайшие 21 день.' : '';
+    const nights = priced && plan.min === 1 && plan.max === 365 ? '6–14 ночей.' : '';
+    get('[data-party-info]').textContent = [hint, context, dates, nights,
+      !priced && budgetLimit() && 'Бюджет передадим менеджеру.'].filter(Boolean).join(' ');
+    quoteInfo.hidden = !get('[data-party-info]').textContent;
+    quoteInfo.classList.toggle('is-checking', Boolean(quotes.busy));
+    const action = quotes.action || (allCountries && !quotes.reason ? 'country' :
+      !quotes.busy && quotes.failed ? 'retry' : '');
+    quoteAction.hidden = !action;
+    quoteAction.textContent = ({ guests: 'Указать возраст', country: 'Выбрать страну',
+      dates: 'Изменить даты', nights: 'Изменить ночи', retry: 'Повторить' })[action] || '';
+    quoteAction.onclick = () => {
+      if (action === 'retry') { resetQuotes(); render(true); }
+      else get('[data-open="' + action + '"]').click();
+    };
+  }
+
   function restoreTour(list, representativeId) {
-    if (!tourToRestore || liveOffers === undefined || (liveFetchFailed && !list.children.length)) return;
+    if (!tourToRestore || (tourToRestore.startsWith('quote-') && quotes.busy && !representativeId) ||
+        liveOffers === undefined || (liveFetchFailed && !list.children.length)) return;
     const card = Array.from(list.children).find((item) => item.id === representativeId);
     tourToRestore = '';
     history.replaceState(null, '', pageURL(livePage));
@@ -1042,10 +1155,13 @@
     const stars = ticked('stars');
     const maxPrice = budgetLimit();
     const requestedResort = resort.value || pendingResort;
-    const available = (liveOffers || []).filter((offer) => validLive(offer, now, first));
-    const isBishkekPair = cityKey(origin.value) === cityKey('Бишкек') && plan.adults === 2 && !plan.kids;
+    syncQuotes();
+    renderQuoteNote();
+    const quoted = quotes.offers.filter(offer => validLive(offer, now, first));
+    const examples = !group().standard && !quoted.length;
+    const available = quoted.length ? quoted : (liveOffers || []).filter(offer => validLive(offer, now, first));
     const coverage = one(live, '[data-live-coverage]');
-    const lastDeparture = plan.to && isBishkekPair
+    const lastDeparture = plan.to && group().standard
       ? available.reduce((last, offer) => (!country.value || offer.country === country.value) && offer.departureDate > last
         ? offer.departureDate : last, '')
       : '';
@@ -1053,11 +1169,12 @@
     const coverageLabel = country.value ? 'Последний вылет по этому направлению в каталоге' : 'Последний вылет в каталоге';
     coverage.textContent = coverage.hidden ? '' : coverageLabel + ' — ' + displayDate(lastDeparture, true) + '.';
     const matching = available.filter((offer) => {
-      if (!isBishkekPair || legacyFeatures.length) return false;
-      if (country.value && offer.country !== country.value) return false;
+      if (legacyFeatures.length) return false;
+      const destination = country.value || pendingCountry;
+      if (destination && offer.country !== destination) return false;
       if (requestedResort && !resortNames(offer).some((name) => sameResort(name, requestedResort))) return false;
       if (query && !cityKey(offer.hotel).includes(query)) return false;
-      if (maxPrice && offer.price > maxPrice) return false;
+      if (!examples && maxPrice && offer.price > maxPrice) return false;
       if (meal.value && tourvisorMealName(offer) !== meal.value) return false;
       if (flight.value && tourvisorFlightName(offer.flight) !== flight.value) return false;
       if (stars.length && !stars.includes(String(tourvisorHotelStars(offer)))) return false;
@@ -1070,7 +1187,10 @@
     });
     const selection = selectLiveWindow(matching, plan);
     const nearby = selection.mode === 'nearby';
-    order.value = selectedOrder || (nearby || !params().size ? 'date' : 'price');
+    const priceOption = order.querySelector('[value="price"]');
+    priceOption.disabled = examples;
+    order.value = examples && (!selectedOrder || selectedOrder === 'price') ? 'date' :
+      selectedOrder || (nearby || !params().size ? 'date' : 'price');
     renderFields();
     const groups = groupLiveOffers(selection.offers, order.value);
     renderLiveChanges(nearby ? liveChanges(groups, plan) : []);
@@ -1083,8 +1203,8 @@
     const restoredIndex = tourToRestore ? groups.findIndex(({ offer, alternatives }) =>
       offer.id === tourToRestore || alternatives.some((item) => item.id === tourToRestore)) : -1;
     if (restoredIndex >= 0) livePage = Math.floor(restoredIndex / livePageSize) + 1;
-    const unavailable = liveOffers === undefined || (liveFetchFailed && !available.length);
-    if (!unavailable) livePage = Math.min(livePage, pages);
+    const unavailable = !quoted.length && (liveOffers === undefined || (liveFetchFailed && !available.length));
+    if (!unavailable && !(quotes.busy && !quoted.length && tourToRestore.startsWith('quote-'))) livePage = Math.min(livePage, pages);
     renderLiveSummary(groups, nearby, unavailable);
     const url = pageURL(livePage);
     if (url !== location.pathname + location.search) {
@@ -1099,13 +1219,12 @@
       money.format(end) + ' из ' + money.format(groups.length);
     pageControls(pages);
     status.hidden = !!groups.length;
-    status.textContent = liveOffers === undefined ? 'Загружаем предложения…' :
-      !isBishkekPair ?
-        'В каталоге есть цены для двух взрослых с вылетом из Бишкека. Для других вариантов напишите менеджеру.' :
+    status.textContent = unavailable && !liveFetchFailed ? 'Загружаем предложения…' :
+      quotes.busy ? 'Ищем варианты для вашей группы…' :
       legacyFeatures.length ? 'В каталоге нет данных об этих удобствах. Уберите фильтр или уточните варианты у менеджера.' :
       ['Только прямой', 'С пересадкой'].includes(flight.value) ?
         'В каталоге нет данных для выбранного типа перелёта. Уберите фильтр или уточните рейс у менеджера.' :
-      liveFetchFailed ? 'Цены сейчас недоступны. Напишите менеджеру, чтобы проверить варианты.' :
+      unavailable ? 'Цены сейчас недоступны. Напишите менеджеру, чтобы проверить варианты.' :
       'В каталоге нет цен по выбранным параметрам. Менеджер поможет подобрать варианты.';
     for (const group of groups.slice(offset, offset + livePageSize)) {
       list.append(liveTourCard(group));
@@ -1284,6 +1403,7 @@
         pendingCountry = pendingResort = pendingMeal = null;
         country.value = '';
         origin.value = 'Бишкек';
+        rememberTourAges({ kids: 0 });
         plan = readPlan(new URLSearchParams());
         updateResorts();
         renderDates();
@@ -1320,6 +1440,7 @@
   search.onsubmit = (e) => {
     e.preventDefault();
     if (!canSend()) return;
+    if (quotes.failed && !quotes.busy) resetQuotes();
     render();
     showResults();
   };

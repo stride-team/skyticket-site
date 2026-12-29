@@ -223,6 +223,46 @@ const clean = (text) =>
     .trim()
     .replace(/\s+/g, ' ');
 
+// The catalogue, detail and share links carry only the group size and city.
+const validDepartureCity = city => /^[\p{L}][\p{L}\p{M} '‘’–.,()-]{0,49}$/u.test(city);
+function tourPartyParams({ origin, adults, kids }) {
+  const params = new URLSearchParams();
+  if (origin && origin !== 'Бишкек') params.set('origin', origin);
+  if (adults && adults !== 2) params.set('adults', adults);
+  if (kids) params.set('kids', kids);
+  return params;
+}
+function tourParty(params) {
+  const count = (key, min, fallback) => {
+    const value = params.get(key);
+    return /^\d{1,2}$/.test(value) && +value >= min ? +value : fallback;
+  };
+  const city = clean(params.get('origin') || '');
+  const origin = departureCities.find(c => cityKey(c) === cityKey(city)) ||
+    (validDepartureCity(city) ? city : 'Бишкек');
+  const adults = count('adults', 1, 2);
+  const kids = count('kids', 0, 0);
+  const group = { origin, adults, kids, ages: '', standard: origin === 'Бишкек' && adults === 2 && !kids };
+  // Only restore ages while moving between pages within this tab.
+  if (kids && params.get('returnTo') !== 'selection') {
+    try {
+      const draft = JSON.parse(sessionStorage.getItem('skyticket.trip.ages'));
+      if (draft && draft.key === String(tourPartyParams(group)) && draft.until > Date.now() &&
+          typeof draft.ages === 'string' && draft.ages.length <= 70) group.ages = draft.ages;
+    } catch { /* A private window can disable storage. */ }
+  }
+  return group;
+}
+function rememberTourAges(group) {
+  const name = 'skyticket.trip.ages';
+  try {
+    if (!group.kids || !group.ages || !/^[\d\s,.;игодалет]+$/iu.test(group.ages) || /\d{3}/.test(group.ages)) sessionStorage.removeItem(name);
+    else sessionStorage.setItem(name, JSON.stringify({
+      key: String(tourPartyParams(group)), ages: clean(group.ages), until: Date.now() + 30 * 60_000,
+    }));
+  } catch { /* The current form still works without storage. */ }
+}
+
 function buildMessage(mode, s) {
   const lines = ['Здравствуйте, SkyTicket!', services[mode].intro];
   if (mode === 'visa') {
@@ -238,6 +278,7 @@ function buildMessage(mode, s) {
     lines.push('Даты пока гибкие.');
   }
   lines.push(party(s));
+  if (mode === 'tour' && s.kids && s.ages) lines.push('Возраст детей — ' + s.ages);
   if (mode !== 'visa') lines.push('Подскажите варианты и итоговую стоимость на всех.');
   return lines.join('\n');
 }
@@ -355,7 +396,7 @@ function initBooking(book) {
     const formMarkup = visa
       ? ''
       : `<form class="entry" novalidate>
-      <input type="text" maxlength="70" required aria-label="${placeholder}" placeholder="${placeholder}"
+      <input type="text" maxlength="${origin && mode === 'tour' ? 50 : 70}" required aria-label="${placeholder}" placeholder="${placeholder}"
         aria-describedby="place-error" autocomplete="off" autocapitalize="words">
       <button class="btn" type="submit">Выбрать</button></form>`;
     show(
@@ -376,7 +417,7 @@ function initBooking(book) {
       const value = clean(text);
       if (input) {
         const opposite = origin ? s.dest : s.origin;
-        if (!/\p{L}/u.test(value) || /[<>]/.test(value)) {
+        if (!/\p{L}/u.test(value) || /[<>]/.test(value) || (mode === 'tour' && origin && !validDepartureCity(value))) {
           error.textContent = origin ? 'Введите город вылета.' : 'Введите название направления.';
         } else if (opposite && cityKey(value) === cityKey(opposite)) {
           error.textContent = 'Укажите разные города вылета и прилёта.';
@@ -429,8 +470,13 @@ function initBooking(book) {
         <button aria-label="Увеличить — ${label}">${icon('plus')}</button>
       </div></div>`,
         )
-        .join('') + '<button class="btn done">Готово</button>',
+        .join('') + (mode === 'tour' ? `<label data-child-ages hidden>Возраст детей на дату вылета
+          <input class="msg" maxlength="70" placeholder="Например, 4 и 7 лет" autocomplete="off">
+          <small>Возраст нужен для расчёта цены в Tourvisor.</small></label>` : '') +
+          '<button class="btn done">Готово</button>',
     );
+    const ages = find('[data-child-ages]');
+    if (ages) ages.querySelector('input').value = s.ages || '';
     dialog.querySelectorAll('.counter').forEach((counter, i) => {
       const [key, , min] = labels[i];
       const [minus, plus] = counter.querySelectorAll('button');
@@ -439,12 +485,16 @@ function initBooking(book) {
         minus.disabled = draft[key] === min;
         plus.disabled = draft[key] === 99;
         counter.querySelector('b').textContent = draft[key];
+        if (ages && key === 'kids') ages.hidden = !draft.kids;
       }
       minus.onclick = () => change(-1);
       plus.onclick = () => change(1);
       change(0);
     });
-    find('.done').onclick = () => commit(draft);
+    find('.done').onclick = () => {
+      if (ages) draft.ages = draft.kids ? clean(ages.querySelector('input').value) : '';
+      commit(draft);
+    };
   }
 
   function review() {
@@ -528,6 +578,7 @@ function initBooking(book) {
     const s = state[mode];
     if (mode === 'tour' && window.plannerLink) {
       if (s.start && s.start < today()) return edit('dates');
+      rememberTourAges(s);
       location.assign(window.plannerLink(s));
       return;
     }
