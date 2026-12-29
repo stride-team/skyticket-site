@@ -139,6 +139,7 @@ const services = {
 };
 
 const icon = (name) => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+const departureCities = ['Бишкек', 'Ош', 'Алматы', 'Ташкент'];
 const plural = new Intl.PluralRules('ru');
 const adults = { one: 'взрослый', few: 'взрослых', many: 'взрослых' };
 const children = { one: 'ребёнок', few: 'ребёнка', many: 'детей' };
@@ -345,7 +346,7 @@ function initBooking(book) {
     const goal = key === 'goal';
     const visa = mode === 'visa';
     const choices = origin
-      ? ['Бишкек', 'Ош', 'Алматы', 'Ташкент']
+      ? departureCities
       : goal
         ? ['Туризм', 'В гости', 'Деловая поездка', 'Другая цель']
         : services[mode].choices;
@@ -538,6 +539,8 @@ function initBooking(book) {
 }
 
 function calendar(mode, saved, show, find, commit) {
+  // In the catalogue the two dates delimit possible departures, not a stay.
+  const departure = mode === 'departure';
   const visa = mode === 'visa';
   const air = mode === 'air';
   const firstDay = today();
@@ -549,15 +552,15 @@ function calendar(mode, saved, show, find, commit) {
   const days = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
   show(
-    services[mode].dates,
+    departure ? 'Даты вылета' : services[mode].dates,
     `<p class="hint" aria-live="polite"></p>
     <div class="month">
-      <button aria-label="Предыдущий месяц">${icon('left')}</button>
+      <button type="button" aria-label="Предыдущий месяц">${icon('left')}</button>
       <b aria-live="polite"></b>
-      <button aria-label="Следующий месяц">${icon('right')}</button>
+      <button type="button" aria-label="Следующий месяц">${icon('right')}</button>
     </div>
     <div class="days" role="group" aria-label="Календарь"></div>
-    <div class="actions"><button class="clear">Сбросить</button><button class="done btn">Готово</button></div>`,
+    <div class="actions"><button type="button" class="clear"${departure ? ' data-flex' : ''}>${departure ? 'Даты гибкие' : 'Сбросить'}</button><button type="button" class="done btn">Готово</button></div>`,
   );
   const previous = find('.month button:first-child');
   const next = find('.month button:last-child');
@@ -581,7 +584,10 @@ function calendar(mode, saved, show, find, commit) {
     const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0));
     find('.month b').textContent = monthName.format(first);
     previous.disabled = month <= firstDay.slice(0, 7);
-    if (!start) {
+    if (departure) {
+      hint.textContent = !start ? 'Выберите один день или период для вылета.' :
+        end ? displayRange({ start, end }, true) : displayDate(start, true) + ' · Можно выбрать конец периода.';
+    } else if (!start) {
       hint.textContent = visa ? 'Когда планируете поездку?' : 'Выберите дату вылета.';
       if (expired) hint.textContent = 'Прежняя дата уже прошла. ' + hint.textContent;
     } else {
@@ -599,6 +605,7 @@ function calendar(mode, saved, show, find, commit) {
       const day = month + '-' + String(n).padStart(2, '0');
       const button = document.createElement('button');
       const selected = day === start || day === end;
+      button.type = 'button';
       button.textContent = n;
       button.disabled = day < firstDay;
       button.setAttribute('aria-label', displayDate(day, true));
@@ -652,6 +659,7 @@ function calendar(mode, saved, show, find, commit) {
   previous.onclick = () => moveMonth(-1);
   next.onclick = () => moveMonth(1);
   find('.clear').onclick = () => {
+    if (departure) return commit({ start: null, end: null });
     start = end = null;
     cursor = firstDay;
     month = cursor.slice(0, 7);
@@ -665,6 +673,13 @@ function calendar(mode, saved, show, find, commit) {
     commit({ start, end });
   };
   draw();
+  return function setRange(from, to) {
+    start = from;
+    end = to;
+    cursor = start;
+    month = start.slice(0, 7);
+    draw();
+  };
 }
 
 init();

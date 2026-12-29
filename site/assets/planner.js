@@ -232,9 +232,10 @@
     }
     setSelect(resort, currentName || selected);
   }
+  const validCity = city => /^[\p{L}][\p{L}\p{M} '‘’–.-]{0,49}$/u.test(city);
   function hydrate() {
     const city = current.get('origin') || '';
-    origin.value = /^[\p{L}][\p{L}\p{M} '‘’–.-]{0,49}$/u.test(city) ? city || 'Бишкек' : 'Бишкек';
+    origin.value = validCity(city) ? city : 'Бишкек';
 
     setSelect(country, current.get('country'));
     setSelect(resort, current.get('resort'));
@@ -333,7 +334,7 @@
     form.onsubmit = (e) => {
       e.preventDefault();
       if (apply?.() === false) return;
-      modal.close();
+      if (modal.open) modal.close();
     };
     modal.showModal();
     modal.scrollTop = 0;
@@ -344,85 +345,238 @@
     render();
     queueDateRefresh?.();
   }
-  function editDates() {
-    dialog(
-      'Даты вылета',
-      `<p>Укажите один день или период, когда можете вылететь.</p>
-  <div class="pl-pair"><label>С<input required name="from" type="date"></label><label>По<input type="date" name="to"></label></div>
-  <div class="pl-presets"><button type="button" data-week="0">Сегодня</button><button type="button" data-week="1">Завтра</button><button type="button" data-week="7">Ближайшие 7 дней</button></div>
-  <button type="button" class="link" data-flex>Даты гибкие</button>${applyButton}`,
-      () => {
-        Object.assign(plan, { from: f.value, to: t.value || f.value });
-        renderDates();
-      },
-    );
-    const { from: f, to: t } = form.elements;
-    f.min = today();
-    f.value = plan.from;
-    t.value = plan.to;
-    t.min = f.value || today();
-    f.oninput = () => {
-      t.min = f.value || today();
-      if (t.value < f.value) t.value = '';
-    };
-    all(form, '[data-week]').forEach(
-      (b) =>
-        (b.onclick = () => {
-          const n = +b.dataset.week;
-          f.value = n === 1 ? shift(today(), 1) : today();
-          t.min = f.value;
-          t.value = n === 7 ? shift(f.value, 6) : f.value;
-        }),
-    );
-    one(form, '[data-flex]').onclick = () => {
-      plan.from = '';
-      plan.to = '';
+  function choice(label, active, symbol, apply) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.setAttribute('aria-pressed', String(active));
+    if (symbol) row.innerHTML = icon(symbol);
+    const text = document.createElement('span');
+    text.textContent = label;
+    row.append(text);
+    if (active) row.insertAdjacentHTML('beforeend', icon('check'));
+    row.onclick = apply;
+    return row;
+  }
+
+  function editOrigin() {
+    dialog('Откуда летим?',
+      `<div class="entry">
+        <input type="text" maxlength="50" aria-label="Город вылета" placeholder="Город вылета"
+          aria-describedby="pl-city-error" autocomplete="off" autocapitalize="words">
+        <button type="submit" class="btn">Выбрать</button>
+      </div>
+      <p class="entry-error" id="pl-city-error" role="alert"></p>
+      <div class="choices"></div>`, () => choose(input.value));
+    const input = one(form, '.entry input');
+    const error = one(form, '#pl-city-error');
+    const choices = one(form, '.choices');
+    function choose(value) {
+      const city = clean(value);
+      if (!validCity(city)) {
+        error.textContent = 'Введите город вылета буквами.';
+        input.setAttribute('aria-invalid', 'true');
+        input.focus();
+        return false;
+      }
+      origin.value = departureCities.find(name => cityKey(name) === cityKey(city)) || city;
       modal.close();
-      renderDates();
+      render();
+    }
+    input.value = origin.value;
+    input.oninput = () => {
+      input.removeAttribute('aria-invalid');
+      error.textContent = '';
     };
+    for (const city of departureCities) {
+      choices.append(choice(city, cityKey(city) === cityKey(origin.value), 'pin', () => choose(city)));
+    }
+    input.focus({ preventScroll: true });
+    input.select();
+  }
+
+  // The live feed owns the available options. The picker reads the same
+  // controls as URL restoration, filtering and the manager enquiry.
+  const pickers = [
+    [country, 'Куда летим?', 'Найти страну', 'globe'],
+    [resort, 'Курорт', 'Найти курорт', 'pin'],
+    [meal, 'Питание', 'Найти тип питания'],
+    [flight, 'Перелёт'],
+    [order, 'Сортировка'],
+  ];
+  let refreshPicker;
+  function editOptions(select, label, prompt, symbol) {
+    const searchable = prompt && (select === country || select.options.length > 7);
+    dialog(label,
+      (searchable ? `<div class="entry pl-lookup">${icon('search')}
+        <input type="search" placeholder="${prompt}" aria-label="${prompt}" maxlength="75" autocomplete="off">
+      </div>` : '') +
+      '<div class="choices pl-options"></div><p role="status"></p>', () => {
+        const rows = all(choices, 'button');
+        const match = rows.find(row => cityKey(one(row, 'span').textContent) === cityKey(input?.value || ''));
+        if (match || rows.length === 1) (match || rows[0]).click();
+        return false;
+      });
+    const input = one(form, 'input');
+    const choices = one(form, '.choices');
+    const status = one(form, '[role=status]');
+    function fill() {
+      const query = cityKey(input?.value || '');
+      const options = [...select.options].filter(option => !query || cityKey(option.textContent).includes(query));
+      const selected = select.selectedOptions[0];
+      const focused = document.activeElement;
+      const previous = choices.contains(focused) ? focused.textContent : '';
+      choices.replaceChildren();
+      for (const option of options) {
+        const row = choice(option.textContent, option === selected, symbol, () => {
+          const changed = option.value !== select.value;
+          select.value = option.value;
+          modal.close();
+          if (!changed && select !== order && !(select === country && (pendingCountry || pendingDestination))) return;
+          select.dispatchEvent(new Event('input', { bubbles: true }));
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        choices.append(row);
+      }
+      status.textContent = !options.length ? 'Нет совпадений. Попробуйте другое название.' : '';
+      if (select !== order && select.options.length === 1 && !query) {
+        status.textContent = liveOffers === undefined ? 'Загружаем варианты…' :
+          liveFetchFailed ? 'Не удалось загрузить варианты. Попробуйте позже.' : 'Сейчас нет других вариантов.';
+      }
+      if (previous) (all(choices, 'button').find(row => row.textContent === previous) || input || choices.firstChild)?.focus();
+    }
+    fill();
+    if (input) {
+      input.oninput = fill;
+      input.onkeydown = e => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          modal.close();
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          choices.firstElementChild?.focus();
+        }
+      };
+      if (matchMedia('(pointer: fine)').matches) input.focus({ preventScroll: true });
+    }
+    choices.onkeydown = e => {
+      const next = { ArrowDown: e.target.nextElementSibling, ArrowUp: e.target.previousElementSibling || input,
+        Home: choices.firstElementChild, End: choices.lastElementChild }[e.key];
+      if (next) {
+        e.preventDefault();
+        next.focus();
+      }
+    };
+    refreshPicker = fill;
+    modal.addEventListener('close', () => { refreshPicker = null; }, { once: true });
+  }
+  for (const settings of pickers) {
+    get('[data-open="' + settings[0].name + '"]').onclick = () => editOptions(...settings);
+  }
+  function renderFields() {
+    button('origin').textContent = origin.value;
+    for (const [select, label] of pickers) {
+      const trigger = get('[data-open="' + select.name + '"]');
+      const option = select.selectedOptions[0];
+      const value = select === country && pendingCountry ? pendingCountry : option?.textContent || '';
+      trigger.disabled = select.disabled;
+      if (select === country) {
+        button('country').textContent = value;
+      } else {
+        one(trigger, 'span').textContent = value;
+        trigger.setAttribute('aria-label', label + ' · ' + value);
+      }
+    }
+  }
+  get('[data-open=origin]').onclick = editOrigin;
+
+  function editDates() {
+    const setRange = calendar('departure', { start: plan.from, end: plan.from === plan.to ? '' : plan.to },
+      (label, body) => dialog(label, '<div class="pl-calendar">' + body + '</div>'),
+      selector => one(form, selector),
+      ({ start, end }) => {
+        Object.assign(plan, { from: start || '', to: end || start || '' });
+        modal.close();
+        renderDates();
+      });
+    one(form, '.month').insertAdjacentHTML('beforebegin',
+      '<div class="pl-presets"><button type="button" data-week="0">Сегодня</button><button type="button" data-week="1">Завтра</button><button type="button" data-week="7">Ближайшие 7 дней</button></div>');
+    for (const preset of all(form, '[data-week]')) {
+      preset.onclick = () => {
+        const n = +preset.dataset.week;
+        const start = n === 1 ? shift(today(), 1) : today();
+        setRange(start, n === 7 ? shift(start, 6) : null);
+      };
+    }
   }
   function editNights() {
     dialog(
       'Количество ночей',
-      `<p>Укажите общую длительность тура, включая ночи в дороге.</p><div class="pl-pair"><label>От<input name="low" min="1" max="365" type="number" inputmode="numeric" required></label><label>До<input name="high" min="1" max="365" type="number" inputmode="numeric" required></label></div>
- <div class="pl-presets">${[3, 5, 7, 10, 14, 21].map((n) => '<button type="button" data-length="' + n + '">' + nights(n, n) + '</button>').join('')}</div>${applyButton}`,
+      `<p>Выберите длительность тура с учётом ночей в дороге.</p>
+      <div class="pl-presets pl-lengths">${[3, 5, 7, 10, 14, 21].map(n =>
+        '<button type="button" data-length="' + n + '">' + nights(n, n) + '</button>').join('')}</div>
+      <div class="pl-pair"><label>От<input name="low" min="1" max="365" type="number" placeholder="1" inputmode="numeric"></label>
+      <label>До<input name="high" min="1" max="365" type="number" placeholder="365" inputmode="numeric"></label></div>
+      <div class="actions"><button type="button" class="clear">Любая длительность</button>${applyButton}</div>`,
       () => {
-        plan.min = +low.value;
-        plan.max = +high.value;
+        plan.min = +low.value || 1;
+        plan.max = +high.value || 365;
         render();
       },
     );
     const { low, high } = form.elements;
-    low.value = plan.min;
-    high.value = plan.max;
-    high.min = plan.min;
-    low.oninput = () => {
+    low.value = plan.min === 1 && plan.max === 365 ? '' : plan.min;
+    high.value = plan.min === 1 && plan.max === 365 ? '' : plan.max;
+    function highlight() {
       high.min = low.value || 1;
-      if (+high.value < +low.value) high.value = low.value;
+      for (const preset of all(form, '[data-length]')) {
+        preset.setAttribute('aria-pressed', String(low.value === high.value && low.value === preset.dataset.length));
+      }
+    }
+    low.oninput = high.oninput = highlight;
+    for (const preset of all(form, '[data-length]')) {
+      preset.onclick = () => {
+        low.value = high.value = preset.dataset.length;
+        highlight();
+      };
+    }
+    one(form, '.clear').onclick = () => {
+      plan.min = 1;
+      plan.max = 365;
+      modal.close();
+      render();
     };
-    all(form, '[data-length]').forEach(
-      (b) =>
-        (b.onclick = () => {
-          low.value = high.value = high.min = b.dataset.length;
-        }),
-    );
+    highlight();
   }
   function editGuests() {
+    const counter = (key, label, min) => `<div class="counter"><span>${label}</span><div>
+      <button type="button" aria-label="Уменьшить — ${label}">${icon('minus')}</button>
+      <input name="${key}" type="number" min="${min}" max="99" aria-label="${label}" inputmode="numeric" required>
+      <button type="button" aria-label="Увеличить — ${label}">${icon('plus')}</button>
+    </div></div>`;
     dialog(
       'Туристы',
-      `<div class="pl-pair"><label>Взрослые<input name="adults" type="number" min="1" max="99" inputmode="numeric" required></label><label>Дети<input name="kids" type="number" min="0" max="99" inputmode="numeric" required></label></div>
- <label>Возраст детей на дату вылета<input name="ages" placeholder="Например, 4 и 7 лет" maxlength="70" autocomplete="off"></label>${applyButton}`,
+      `<div>${counter('adults', 'Взрослые', 1)}${counter('kids', 'Дети', 0)}</div>
+      <label>Возраст детей на дату вылета<input name="ages" placeholder="Например, 4 и 7 лет" maxlength="70" autocomplete="off"></label>${applyButton}`,
       () => {
         Object.assign(plan, { adults: +a.value, kids: +k.value, ages: +k.value ? clean(ages.value) : '' });
         render();
       },
     );
     const { adults: a, kids: k, ages } = form.elements;
-    a.value = plan.adults;
-    k.value = plan.kids;
     ages.value = plan.ages;
-    k.oninput = () => (ages.closest('label').hidden = !+k.value);
-    k.oninput();
+    for (const input of [a, k]) {
+      input.value = plan[input.name];
+      const [minus, plus] = all(input.closest('.counter'), 'button');
+      const update = () => {
+        minus.disabled = +input.value <= +input.min;
+        plus.disabled = +input.value >= +input.max;
+        if (input === k) ages.closest('label').hidden = !+input.value;
+      };
+      minus.onclick = () => { input.stepDown(); update(); };
+      plus.onclick = () => { input.stepUp(); update(); };
+      input.oninput = update;
+      update();
+    }
   }
   get('[data-open=dates]').onclick = editDates;
   get('[data-open=nights]').onclick = editNights;
@@ -917,6 +1071,7 @@
     const selection = selectLiveWindow(matching, plan);
     const nearby = selection.mode === 'nearby';
     order.value = selectedOrder || (nearby || !params().size ? 'date' : 'price');
+    renderFields();
     const groups = groupLiveOffers(selection.offers, order.value);
     renderLiveChanges(nearby ? liveChanges(groups, plan) : []);
     if (nearby) coverage.hidden = true;
@@ -991,6 +1146,7 @@
         for (const name of resortNames(offer)) liveResorts.get(offer.country).add(name);
       }
       updateResorts(selected);
+      if (modal.open) refreshPicker?.();
     }
     let expiryTimer;
     let nextExpiry = Infinity;
@@ -1128,7 +1284,6 @@
         pendingCountry = pendingResort = pendingMeal = null;
         country.value = '';
         origin.value = 'Бишкек';
-        origin.setCustomValidity('');
         plan = readPlan(new URLSearchParams());
         updateResorts();
         renderDates();
@@ -1150,15 +1305,6 @@
     resort.value = '';
     updateResorts();
     render();
-  };
-  origin.onfocus = () => origin.select();
-  origin.oninput = () => {
-    origin.setCustomValidity(
-      /^[\p{L}][\p{L}\p{M} '‘’–.-]{0,49}$/u.test(clean(origin.value)) ? '' : 'Введите город вылета.',
-    );
-  };
-  origin.onchange = () => {
-    if (origin.validity.valid) render();
   };
   order.onchange = () => {
     selectedOrder = order.value;
