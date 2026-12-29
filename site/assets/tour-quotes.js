@@ -84,8 +84,21 @@ const tourQuotes = (() => {
     });
   }
 
-  const retryDelay = job => Number.isSafeInteger(job?.retryAfter) && job.retryAfter > 0
-    ? Math.min(job.retryAfter, Math.floor((8640000000000000 - Date.now()) / 1000)) : 0;
+  function retryPolicy(response, job) {
+    const now = Date.now();
+    const header = response.headers?.get('Retry-After')?.trim();
+    const seconds = /^\d+$/.test(header) ? Number(header) : Math.ceil((Date.parse(header) - now) / 1000);
+    const declared = Number.isSafeInteger(job?.retryAfter) && job.retryAfter > 0 ? job.retryAfter : 0;
+    const delay = Math.max(declared, Number.isSafeInteger(seconds) && seconds > 0 ? seconds : 0);
+    // Only an explicit, timed country refusal allows the other workers to
+    // continue. Older servers, malformed scopes and rate limits are global.
+    const country = response.status !== 429 && job?.scope === 'country' && declared &&
+      (job.providerUnavailable === true || job.cached === true);
+    return {
+      scope: country ? 'country' : 'provider',
+      retryAfter: Math.min(delay, Math.floor((8640000000000000 - now) / 1000)),
+    };
+  }
 
   async function run(query, external, progress) {
     const timeout = AbortSignal.timeout(query.tourId ? 60000 : 132000);
@@ -97,7 +110,7 @@ const tourQuotes = (() => {
       // Re-confirm a live snapshot before its 30 second provisional TTL.
       // A cached quote still keeps its original, absolute deadline.
       if (Date.now() - received >= 20000) revision = undefined;
-      let response, job;
+      let response, job, policy;
       try {
         response = await fetch(url, {
           ...(url === api && { method: 'POST', body: JSON.stringify(query), headers: { 'Content-Type': 'application/json' } }),
@@ -105,7 +118,8 @@ const tourQuotes = (() => {
           cache: 'no-store', credentials: 'omit', signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
         });
         job = await response.json().catch(() => null);
-        if (!job?.providerUnavailable && url !== api && [502,503,504].includes(response.status))
+        policy = retryPolicy(response, job);
+        if (!job?.providerUnavailable && !policy.retryAfter && url !== api && [502,503,504].includes(response.status))
           throw Error('Temporary status error');
       } catch (error) {
         // A lost status response must never launch a second provider search.
@@ -113,22 +127,21 @@ const tourQuotes = (() => {
         await pause(700 * 2 ** pollErrors++, signal);
         continue;
       }
-      if (job?.providerUnavailable) throw Object.assign(Error('Provider unavailable'), {
-        retryAfter: retryDelay(job),
-      });
+      if (response.status === 429 || job?.providerUnavailable || ((!response.ok || job?.state === 'failed') && policy.retryAfter) ||
+          response.status === 401 || response.status === 403) {
+        throw Object.assign(Error('Provider unavailable'), {
+          scope: policy.scope, retryAfter: policy.retryAfter || (response.status === 429 ? 5 : 60),
+        });
+      }
       if (response.status === 503 && job?.error === 'busy' && retries++ < 2) {
         await pause(5000, signal);
         continue;
       }
-      if (response.status === 429 || (response.status === 503 && job?.error === 'busy')) {
-        const seconds = Number(response.headers?.get('Retry-After'));
-        throw Object.assign(Error('Queue busy'), {
-          retryAfter:Number.isSafeInteger(seconds) && seconds > 0 ? seconds : 5,
-        });
-      }
+      if (response.status === 503 && job?.error === 'busy')
+        throw Object.assign(Error('Queue busy'), {scope:'provider',retryAfter:5});
       if (!response.ok || !/^[0-9a-f]{32}$/.test(job?.id) || (url !== api && url !== api + '/' + job.id) ||
           !['queued', 'running', 'partial', 'done'].includes(job.state)) throw Error('Quote unavailable');
-      if (job.state === 'done') return job;
+      if (job.state === 'done') return { ...job, ...policy };
       pollErrors = 0;
       if (job.unchanged) {
         if (job.state !== 'partial' || revision === undefined || job.revision !== revision) throw Error('Invalid snapshot');
@@ -196,7 +209,8 @@ const tourQuotes = (() => {
   async function search(query, signal, progress, onFinish) {
     const job = await run(query, signal, update => progress?.(matchingOffers(query,update)));
     const cached = job.cached === true;
-    onFinish?.({ cached, retryAfter: retryDelay(job), incomplete: cached || (!query.explore && job.complete === false) });
+    onFinish?.({ cached, scope:job.scope, retryAfter:job.retryAfter,
+      incomplete: cached || (!query.explore && job.complete === false) });
     return matchingOffers(query,job);
   }
 

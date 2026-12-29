@@ -1305,6 +1305,8 @@
     const incomplete = new Set();
     const parts = new Map();
     const answered = new Set();
+    const countryUntil = new Map();
+    let providerUntil = 0;
     // Check the whole matching cache independently of the two live workers.
     // Even a final empty result outranks a late response from this snapshot.
     function preview(queries) {
@@ -1339,6 +1341,7 @@
           parts.set(name, valid);
         }
         run.offers = [...parts.values()].flat();
+        syncRetry();
         if (run.offers.length) scheduleExpiry();
         else if (!run.busy && !run.failed) {
           if (document.hidden) run.refreshOnReturn = true;
@@ -1361,19 +1364,39 @@
       scheduleExpiry();
       return true;
     }
-    function pauseRetry(seconds) {
-      if (!seconds) return;
+    function pauseRetry(name, {retryAfter, scope}) {
+      if (!(retryAfter > 0)) return;
+      const until = Date.now() + retryAfter * 1000;
+      if (scope === 'country') {
+        countryUntil.set(name, Math.max(countryUntil.get(name) || 0, until));
+        return;
+      }
+      providerUntil = Math.max(providerUntil, until);
       run.blocked = true;
       clearTimeout(run.timer);
-      run.retryAt = Math.max(run.retryAt || 0, Date.now() + seconds * 1000);
+    }
+    function retryTargets() {
+      const names = new Set(run.unavailable);
+      if (run.blocked) for (const q of run.queue) names.add(q.country);
+      return run.queries.filter(query => names.has(query.country));
+    }
+    const eligibleAt = query => Math.max(providerUntil, countryUntil.get(query.country) || 0);
+    // A deadline only updates the button. Never restart a country in the
+    // background, and never let one long delay hold back an earlier retry.
+    function syncRetry() {
       clearTimeout(run.cooldown);
-      function ready() {
-        if (quotes !== run) return;
-        const ms = run.retryAt - Date.now();
-        if (ms > 0) run.cooldown = setTimeout(ready, Math.min(ms + 10, 2147483647));
-        else renderQuoteNote();
-      }
-      ready();
+      const deadlines = retryTargets().map(eligibleAt);
+      const now = Date.now();
+      const waiting = deadlines.filter(until => until > now);
+      run.failed = deadlines.length > 0;
+      run.retryAt = run.failed ? Math.min(...deadlines) : 0;
+      run.partialPause = waiting.length > 0 && waiting.length < deadlines.length;
+      if (!waiting.length) return;
+      run.cooldown = setTimeout(() => {
+        if (quotes !== run || signal.aborted) return;
+        syncRetry();
+        renderQuoteNote();
+      }, Math.min(Math.min(...waiting) - now + 10, 2147483647));
     }
     async function checkCountry(query) {
       const name = query.country;
@@ -1392,21 +1415,23 @@
         if (result.cached) {
           run.unavailable.add(name);
           run.cached.add(name);
-          pauseRetry(result.retryAfter);
+          pauseRetry(name, result);
         } else {
           run.unavailable.delete(name);
           run.cached.delete(name);
+          countryUntil.delete(name);
         }
         accept(name, rows);
       } catch (error) {
         if (signal.aborted) return;
         run.unavailable.add(name);
-        pauseRetry(error.retryAfter);
+        if (parts.get(name)?.length) run.cached.add(name);
+        pauseRetry(name, error);
       }
       if (quotes !== run || signal.aborted) return;
-      run.failed = run.unavailable.size > 0;
       run.incomplete = incomplete.size > 0;
       run.pending.delete(name);
+      syncRetry();
       pump();
       renderLive(true, true);
     }
@@ -1458,30 +1483,36 @@
     run.extend = queries => {
       const names = new Set(queries.map(q => q.country));
       const previous = new Set(run.queries.map(q => q.country));
-      const added = queries.filter(q => !previous.has(q.country));
+      const added = queries.filter(q => !previous.has(q.country) &&
+        !countryUntil.has(q.country) && !run.pending.has(q.country));
       run.queries = queries;
       run.queue = run.queue.filter(q => names.has(q.country));
       for (const set of [run.unavailable,run.cached,incomplete]) {
         for (const name of set) if (!names.has(name)) set.delete(name);
       }
-      run.failed = run.unavailable.size > 0;
+      for (const name of countryUntil.keys()) if (names.has(name)) run.unavailable.add(name);
       run.incomplete = incomplete.size > 0;
       if (added.length && !run.blocked && !run.busy) start(added);
-      else run.queue.push(...added);
-      if (run.blocked && run.queue.length) run.failed = true;
+      else {
+        preview(added);
+        run.queue.push(...added);
+      }
       prioritize(run.queue);
+      syncRetry();
       pump();
     };
     // Only a deliberate retry starts more work after a refusal. Keep the
     // other countries and any still valid cached prices during that request.
     run.retry = () => {
       if (signal.aborted || run.busy || !run.failed || run.retryAt > Date.now()) return;
+      const now = Date.now();
+      const ready = retryTargets().filter(query => eligibleAt(query) <= now);
+      if (!ready.length) return;
       run.delayed = false;
       run.blocked = false;
-      const remaining = new Set([...run.unavailable, ...run.queue.map(q => q.country)]);
       run.queue = [];
       launches = nextStart = 0;
-      start(prioritize(run.queries.filter(query => remaining.has(query.country))));
+      start(prioritize(ready));
     };
     start(prioritize(run.queries.slice()));
   }
@@ -1514,9 +1545,9 @@
     const cached = Array.from(quotes.cached || []).filter(name =>
       quotes.offers.some(o => o.country === name && validLive(o, now, first)));
     const missing = Array.from(quotes.unavailable || []).filter(name => !cached.includes(name) && !quotes.pending.has(name));
-    const note = (names, message) => names.length ? (names.length > 2 ? message + ' для части стран' :
+    const note = (names, message) => names.length ? (missing.length + cached.length > 2 ? message + ' для части стран' :
       allCountries ? names.join(' и ') + ' — ' + message.toLowerCase() : message) + '.' : '';
-    const outstanding = overview && new Set([...quotes.queue.map(q => q.country), ...quotes.pending, ...missing]);
+    const outstanding = overview && new Set([...quotes.queue.map(q => q.country), ...quotes.pending, ...quotes.unavailable]);
     const progress = overview ? 'Проверено стран — ' + Math.max(0, quotes.total - outstanding.size) + ' из ' + quotes.total + '.' : '';
     const hint = quotes.reason || (waiting ? 'Поиск продолжается. Можно передать параметры менеджеру.' : quotes.busy ? checking :
       quotes.incomplete && !quotes.failed ? 'Поиск завершён не полностью. Менеджер уточнит варианты.' : '');
@@ -1524,7 +1555,8 @@
     const failure = retry && !priced && !quotes.examples
       ? (quotes.hotelOnly ? 'Цены временно недоступны. ' : '') + 'Менеджер уточнит стоимость и наличие мест.'
       : note(missing, 'Цены временно недоступны');
-    const pause = retry && cooling ? 'Повторить поиск можно чуть позже.' : '';
+    const pause = !retry ? '' : cooling ? 'Повторить поиск можно чуть позже.' :
+      quotes.partialPause ? 'Повтор пока доступен для части стран.' : '';
     const dates = priced && !travellers.standard && !plan.from ? 'Ближайшие 21 день.' : '';
     const nights = priced && !travellers.standard && plan.min === 1 && plan.max === 365 ? '6–14 ночей.' : '';
     const message = [progress, hint, note(cached, 'Цены из последней проверки'), failure,
