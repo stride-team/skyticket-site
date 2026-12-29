@@ -29,6 +29,7 @@
     if (t.adults && t.adults !== 2) q.set('adults', t.adults);
     if (t.kids) q.set('kids', t.kids);
     if (t.q) q.set('q', t.q);
+    if (t.q && t.country && t.exactHotel) q.set('exactHotel', '1');
     for (const star of t.stars || []) if (/^[1-5]$/.test(star)) q.append('stars', star);
     if (valid(t.start) && t.start >= today()) {
       q.set('from', t.start);
@@ -56,6 +57,7 @@
     params.delete('country');
     params.delete('resort');
     params.delete('q');
+    params.delete('exactHotel');
     params.delete('destination');
     params.set('days', soon);
     const first = today(),
@@ -132,6 +134,7 @@
             'min',
             'max',
             'q',
+            'exactHotel',
             'hotel',
             'meal',
             'flight',
@@ -188,6 +191,7 @@
     if (e.target === modal) modal.close();
   };
   let chosen = '';
+  let exactHotel = '';
   let legacyFeatures = [];
   let pendingDestination = '';
   const setSelect = (node, v) => {
@@ -216,6 +220,7 @@
   }
   let plan = readPlan(current);
   const group = () => ({ adults: plan.adults, kids: plan.kids, ages: plan.ages, origin: origin.value,
+    hotel: exactHotel || (chosen && skyTicketHotels.find(h => h.id === chosen)?.name) || '',
     standard: origin.value === 'Бишкек' && plan.adults === 2 && !plan.kids });
   let liveResorts = new Map();
   const resortKey = (name) => resortName(name).toLowerCase();
@@ -245,8 +250,9 @@
     setSelect(country, current.get('country'));
     setSelect(resort, current.get('resort'));
     updateResorts(current.get('resort') || '');
-    pendingDestination = current.has('country') || current.has('q') ? '' : clean(current.get('destination') || '').slice(0, 75);
-    q.value = clean(current.get('q') || pendingDestination).slice(0, 75);
+    pendingDestination = current.has('country') || current.has('q') ? '' : clean(current.get('destination') || '').slice(0, 120);
+    q.value = clean(current.get('q') || pendingDestination).slice(0, 120);
+    exactHotel = current.get('country') && current.get('exactHotel') === '1' && cityKey(q.value) ? tourHotelName(q.value) : '';
     setSelect(meal, current.get('meal'));
     const flightFilter = current.get('flight');
     if (['Только прямой', 'С пересадкой', 'Чартерный', 'Регулярный'].includes(flightFilter) &&
@@ -259,7 +265,7 @@
     budget.value = between(current.get('budget'), 1, 999999999, '');
     for (const box of all(side, '[type=checkbox]'))
       box.checked = current.getAll(box.name).includes(box.value);
-    chosen = skyTicketHotels.find((h) => h.id === current.get('hotel'))?.id || '';
+    chosen = exactHotel ? '' : skyTicketHotels.find((h) => h.id === current.get('hotel'))?.id || '';
     legacyFeatures = current.getAll('feature').map(clean).filter(Boolean);
   }
   hydrate();
@@ -291,6 +297,7 @@
       country: country.value || pendingCountry,
       resort: resort.value || pendingResort,
       q: pendingDestination ? '' : clean(q.value),
+      exactHotel: exactHotel ? '1' : '',
       destination: pendingDestination,
       meal: meal.value || pendingMeal,
       flight: flight.value,
@@ -403,28 +410,43 @@
   // The picker shares its options with URL restoration, filters and the enquiry.
   // A country can be selected even before a fare is available.
   const pickers = [
-    [country, 'Куда летим?', 'Найти страну', 'globe'],
+    [country, 'Куда летим?', 'Страна, курорт или отель', 'globe'],
     [resort, 'Курорт', 'Найти курорт', 'pin'],
     [meal, 'Питание', 'Найти тип питания'],
     [flight, 'Перелёт'],
     [order, 'Сортировка'],
   ];
   let refreshPicker;
+  function chooseDestination(name, place = {}) {
+    if (name && ![...country.options].some(option => option.value === name)) country.add(new Option(name, name));
+    country.value = name;
+    chosen = pendingDestination = '';
+    pendingCountry = pendingResort = null;
+    q.value = exactHotel = place.hotel || '';
+    updateResorts(place.resort || '');
+    modal.close();
+    render();
+  }
   function editOptions(select, label, prompt, symbol) {
     const searchable = prompt && (select === country || select.options.length > 7);
     dialog(label,
       (searchable ? `<div class="entry pl-lookup">${icon('search')}
-        <input type="search" placeholder="${prompt}" aria-label="${prompt}" maxlength="75" autocomplete="off">
+        <input type="search" placeholder="${prompt}" aria-label="${prompt}" maxlength="120" autocomplete="off">
       </div>` : '') +
       '<div class="choices pl-options"></div><p role="status"></p>', () => {
         const rows = all(choices, 'button');
-        const match = rows.find(row => cityKey(one(row, 'span').textContent) === cityKey(input?.value || ''));
-        if (match || rows.length === 1) (match || rows[0]).click();
+        const matches = rows.filter(row => cityKey(one(row, 'span').firstChild.textContent) === cityKey(input?.value || ''));
+        if (matches.length === 1 || rows.length === 1) (matches[0] || rows[0]).click();
+        else if (matches.length > 1) {
+          status.textContent = 'Выберите нужный вариант из списка.';
+          matches[0].focus();
+        }
         return false;
       });
     const input = one(form, 'input');
     const choices = one(form, '.choices');
     const status = one(form, '[role=status]');
+    let directory;
     function fill() {
       const query = cityKey(input?.value || '');
       const options = [...select.options].filter(option => !option.disabled && (!query || cityKey(option.textContent).includes(query)));
@@ -432,18 +454,48 @@
       const focused = document.activeElement;
       const previous = choices.contains(focused) ? focused.textContent : '';
       choices.replaceChildren();
+      const countries = select === country && !query ? options.filter(option => option.value) : [];
       for (const option of options) {
+        if (option === countries[0]) {
+          const heading = document.createElement('h3');
+          heading.textContent = 'Страны · ' + countries.length;
+          choices.append(heading);
+        }
         const row = choice(option.textContent, option === selected, symbol, () => {
+          if (select === country) return chooseDestination(option.value);
           const changed = option.value !== select.value;
           select.value = option.value;
           modal.close();
-          if (!changed && select !== order && !(select === country && (pendingCountry || pendingDestination))) return;
+          if (!changed && select !== order) return;
           select.dispatchEvent(new Event('input', { bubbles: true }));
           select.dispatchEvent(new Event('change', { bubbles: true }));
         }, select === country ? option.value : '');
         choices.append(row);
       }
-      status.textContent = !options.length ? 'Нет совпадений. Попробуйте другое название.' : '';
+      let capped = false;
+      if (select === country && query) {
+        if (!directory) {
+          const now = Date.now(), first = today();
+          directory = bookingPlaces(null, catalogue(now, first).rows.concat(
+            quotes.offers.filter(o => validLive(o, now, first))), [...country.options].map(o => o.value).filter(Boolean));
+        }
+        const places = matchingPlaces(directory, query);
+        capped = places.filter(place => place.hotel).length === 30;
+        let last;
+        for (const place of places) {
+          if (last !== place.group) {
+            const title = document.createElement('h3');
+            title.textContent = last = place.group;
+            choices.append(title);
+          }
+          const active = place.country === country.value && (place.hotel ? place.hotel === exactHotel : place.resort === resort.value);
+          const row = choice(place.label, active, 'pin', () => chooseDestination(place.country, place), place.country);
+          addPlaceCaption(row, place);
+          choices.append(row);
+        }
+      }
+      status.textContent = !choices.childElementCount ? 'Нет совпадений. Попробуйте другое название.' :
+        capped ? 'Уточните название, чтобы сузить список отелей.' : '';
       if (select !== order && select.options.length === 1 && !query) {
         status.textContent = liveOffers === undefined ? 'Загружаем варианты…' :
           liveFetchFailed ? 'Не удалось загрузить варианты. Попробуйте позже.' : 'Сейчас нет других вариантов.';
@@ -459,23 +511,30 @@
           modal.close();
         } else if (e.key === 'ArrowDown') {
           e.preventDefault();
-          choices.firstElementChild?.focus();
+          one(choices, 'button')?.focus();
         }
       };
       if (matchMedia('(pointer: fine)').matches) input.focus({ preventScroll: true });
     }
     choices.onkeydown = e => {
-      const next = { ArrowDown: e.target.nextElementSibling, ArrowUp: e.target.previousElementSibling || input,
-        Home: choices.firstElementChild, End: choices.lastElementChild }[e.key];
+      const rows = all(choices, 'button'), index = rows.indexOf(e.target);
+      const next = { ArrowDown: rows[index + 1], ArrowUp: rows[index - 1] || input,
+        Home: rows[0], End: rows.at(-1) }[e.key];
       if (next) {
         e.preventDefault();
         next.focus();
       }
     };
-    let signature;
+    let signature, feedRows = liveOffers, priceRows = quotes.offers;
     refreshPicker = () => {
       const key = JSON.stringify([select.value, ...Array.from(select.options, option => [option.value, option.disabled])]);
-      if (key === signature) return;
+      const changed = select === country && (feedRows !== liveOffers || priceRows !== quotes.offers);
+      if (changed) {
+        directory = null;
+        feedRows = liveOffers;
+        priceRows = quotes.offers;
+      }
+      if (key === signature && !(changed && input?.value)) return;
       signature = key;
       const top = choices.scrollTop;
       fill();
@@ -495,7 +554,8 @@
       const value = select === country && pendingCountry ? pendingCountry : option?.textContent || '';
       trigger.disabled = select.disabled;
       if (select === country) {
-        button('country').textContent = value;
+        button('country').textContent = exactHotel || resort.value || value;
+        trigger.title = [value, resort.value, exactHotel].filter(Boolean).join(' · ');
         setPlaceIcon(trigger, value, 'globe');
       } else {
         one(trigger, 'span').textContent = value;
@@ -734,12 +794,14 @@
   }
   function active() {
     chipBox.replaceChildren();
+    const exactSearch = get('[data-find-hotel]');
+    exactSearch.hidden = !!exactHotel || !country.value || cityKey(q.value).length < 3;
     if (chosen) chip(skyTicketHotels.find((h) => h.id === chosen).name, () => (chosen = ''));
     if (pendingResort && !resort.value) chip(pendingResort, () => (pendingResort = null));
     for (const f of [resort, q, meal, flight])
       if (f.value) chip(f.value, () => {
         f.value = '';
-        if (f === q) pendingDestination = '';
+        if (f === q) exactHotel = pendingDestination = '';
       });
     if (budgetLimit()) chip('до ' + budgetLimit() + ' сом', () => (budget.value = ''));
     for (const box of all(side, '[name=stars]:checked'))
@@ -1129,7 +1191,8 @@
   }
   function visibleOffers(active, now, first) {
     const feed = catalogue(now, first);
-    if (!group().standard) return active.length ? active : feed.rows;
+    const travellers = group();
+    if (!travellers.standard || travellers.hotel) return active.length ? active : feed.rows;
     // A refresh can bring prices for a previously missing country. The
     // catalogue and live search have different IDs for the same tour.
     return active.length ? feed.rows.concat(active.filter(o => !feed.covered.has(o.country))) : feed.rows;
@@ -1153,7 +1216,14 @@
     const key = JSON.stringify([selected, travellers, plan.from, plan.to, plan.min, plan.max, first]);
     if (quotes.key === key && quotes.feed === feed && quotes.directory === sourceCountries) return;
     const destinations = selected ? [selected] : sourceCountries;
-    const needed = travellers.standard ? destinations.filter(name => !feed.covered.has(name)) : destinations;
+    const requestedHotel = selected && travellers.hotel && cityKey(tourHotelName(travellers.hotel));
+    const needed = !travellers.standard ? destinations : destinations.filter(name => {
+      if (!feed.covered.has(name)) return true;
+      if (!requestedHotel) return false;
+      return !feed.rows.some(o => o.country === name && cityKey(tourHotelName(o.hotel)) === requestedHotel &&
+        (!plan.from || (o.departureDate >= plan.from && o.departureDate <= plan.to)) &&
+        o.nights >= plan.min && o.nights <= plan.max);
+    });
     const missingFare = liveOffers !== undefined && needed.length > 0 && (!selected || sourceCountries.includes(selected));
     if (quotes.key === key && selected && (!travellers.standard || missingFare === quotes.missingFare)) return;
     const config = tourQuotes.criteria(travellers, plan, selected, missingFare, needed);
@@ -1449,7 +1519,7 @@
       const destination = country.value || pendingCountry;
       if (destination && offer.country !== destination) return false;
       if (requestedResort && !resortNames(offer).some((name) => sameResort(name, requestedResort))) return false;
-      if (query && !cityKey(offer.hotel).includes(query)) return false;
+      if (exactHotel ? hotelKey(offer.hotel) !== hotelKey(exactHotel) : query && !cityKey(offer.hotel).includes(query)) return false;
       if (!examples && maxPrice && offer.price > maxPrice) return false;
       if (meal.value && tourvisorMealName(offer) !== meal.value) return false;
       if (flight.value && tourvisorFlightName(offer.flight) !== flight.value) return false;
@@ -1600,6 +1670,15 @@
         if (countryName) {
           pendingCountry = countryName;
           q.value = '';
+        } else {
+          const key = cityKey(pendingDestination);
+          const places = bookingPlaces(undefined, liveOffers, sourceCountries);
+          const exact = matchingPlaces(places, key).filter(place => cityKey(place.label) === key);
+          if (exact.length === 1) {
+            pendingCountry = exact[0].country;
+            pendingResort = exact[0].resort || null;
+            q.value = exactHotel = exact[0].hotel || '';
+          }
         }
         pendingDestination = '';
       }
@@ -1667,6 +1746,20 @@
     expand(on);
     if (on) side.scrollIntoView({ block: 'start' });
   };
+  const findHotel = get('[data-find-hotel]');
+  findHotel.onclick = () => {
+    if (findHotel.hidden || !country.value || !canSend()) return;
+    exactHotel = q.value = tourHotelName(q.value);
+    chosen = pendingDestination = '';
+    render();
+    showResults();
+  };
+  q.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.isComposing && !findHotel.hidden) {
+      event.preventDefault();
+      findHotel.click();
+    }
+  });
   get('.pl-apply').onclick = () => {
     if (canSend()) showResults();
   };
@@ -1680,6 +1773,7 @@
         legacyFeatures = [];
         pendingDestination = '';
         pendingCountry = pendingResort = pendingMeal = null;
+        exactHotel = '';
         country.value = '';
         origin.value = 'Бишкек';
         rememberTourAges({ kids: 0 });
@@ -1697,8 +1791,8 @@
       }),
   );
   country.onchange = () => {
-    if (pendingDestination) q.value = '';
-    pendingDestination = '';
+    if (pendingDestination || exactHotel) q.value = '';
+    exactHotel = pendingDestination = '';
     pendingCountry = pendingResort = null;
     chosen = '';
     resort.value = '';
@@ -1712,7 +1806,7 @@
   side.oninput = (e) => {
     if (e.target === resort) pendingResort = null;
     if (e.target === meal) pendingMeal = null;
-    if (e.target === q) pendingDestination = '';
+    if (e.target === q) exactHotel = pendingDestination = '';
     if (e.target === resort || e.target === q) chosen = '';
     render();
   };

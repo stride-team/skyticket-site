@@ -119,7 +119,7 @@ const services = {
     action: 'Подобрать тур',
     guests: 'Туристы',
     dates: 'Даты тура',
-    dest: 'Страна, город',
+    dest: 'Страна, город, отель',
     get choices() { return [...tourFeedCountries(), 'Пока выбираю']; },
     intro: 'Хочу подобрать тур.',
     hint: 'Можно добавить пожелания к отелю и питанию.',
@@ -193,7 +193,8 @@ function loadTourFeed() {
   return pendingFeed;
 }
 
-// Snapshot of the public feed's destination directory (29 Dec 2026).
+// Bishkek, all flights (including non-charter), checked against the public
+// Tourvisor destination picker on eltravel.kg/podbor-tura on 29 Dec 2026.
 // The directory is useful even before the feed arrives. It does not imply availability.
 function tourFeedCountries({ sources } = {}) {
   const names = new Set([
@@ -494,24 +495,52 @@ function childAgeFields(box, kids, initial, onDone) {
 
 // The directory remains usable before the feed arrives and without a connection.
 // A resort belongs to its country. Equal names in different countries stay separate.
-function bookingPlaces(feed) {
-  const countries = tourFeedCountries(feed);
+const tourHotelName = name => clean(name || '').replace(/\s+[1-5]\s*[*★]$/, '');
+function bookingPlaces(feed, rows = feed ? tourFeedOffers(feed) : [], countries = tourFeedCountries(feed)) {
   const names = new Set(countries);
+  for (const row of rows) {
+    if (typeof row.country === 'string' && /^\p{L}[\p{L}\p{M} '’.-]{0,74}$/u.test(row.country)) names.add(row.country);
+  }
   const resorts = new Map();
-  if (feed) {
-    for (const offer of tourFeedOffers(feed)) {
-      const country = offer.country;
-      if (!names.has(country)) continue;
-      for (const name of tourResorts(offer)) {
-        const key = country + '/' + cityKey(name);
-        if (!resorts.has(key)) resorts.set(key, { label: name, country, resort: name });
-      }
+  const hotels = new Map();
+  function add(country, hotel, cities) {
+    if (!names.has(country)) return;
+    for (const name of cities) {
+      const key = country + '/' + cityKey(name);
+      if (!resorts.has(key)) resorts.set(key, { label: name, country, resort: name });
     }
+    const label = tourHotelName(hotel);
+    if (!label || label.length > 120 || /[<>]/.test(label)) return;
+    const key = country + '/' + cityKey(label);
+    if (!hotels.has(key)) hotels.set(key, { label, hotel:label, country, city:cities[0] || '', match:cityKey(label) });
+  }
+  for (const offer of rows) add(offer.country, offer.hotel, tourResorts(offer));
+  if (typeof skyTicketHotels !== 'undefined') {
+    for (const item of skyTicketHotels) add(item.country, item.name, item.resort ? [item.resort] : []);
   }
   return {
-    countries,
+    countries: [...names].sort((a,b) => a.localeCompare(b, 'ru')),
     resorts: [...resorts.values()].sort((a, b) => a.label.localeCompare(b.label, 'ru')),
+    hotels: [...hotels.values()].sort((a, b) => a.label.localeCompare(b.label, 'ru')),
   };
+}
+
+function matchingPlaces(places, query) {
+  if (!query) return [];
+  const resorts = places.resorts.filter(place => cityKey(place.label).includes(query))
+    .map(place => ({ ...place, group: 'Курорты и города', symbol: 'pin' }));
+  if (query.length < 2) return resorts;
+  const rank = item => item.match === query ? 0 : item.match.startsWith(query) ? 1 : 2;
+  const hotels = places.hotels.filter(item => item.match.includes(query))
+    .sort((a,b) => rank(a) - rank(b)).slice(0, 30)
+    .map(place => ({ ...place, group: 'Отели', symbol: 'pin' }));
+  return resorts.concat(hotels);
+}
+
+function addPlaceCaption(button, place) {
+  const info = document.createElement('small');
+  info.textContent = [place.city, place.country].filter(Boolean).join(' · ');
+  button.querySelector('span').append(info);
 }
 
 function bookingOptions(mode, places, value) {
@@ -523,11 +552,7 @@ function bookingOptions(mode, places, value) {
   for (const country of places.countries) {
     if (match(country)) options.push({ label: country, group: 'Страны', country, symbol: 'globe' });
   }
-  if (mode === 'tour' && query) {
-    for (const resort of places.resorts) {
-      if (match(resort.label)) options.push({ ...resort, group: 'Курорты и города', symbol: 'pin' });
-    }
-  }
+  if (mode === 'tour') options.push(...matchingPlaces(places, query));
   return options;
 }
 
@@ -632,7 +657,7 @@ function initBooking(book) {
     submit.classList.toggle('whatsapp', !browseTours);
     submit.querySelector('use').setAttribute('href', browseTours ? '#i-search' : '#i-whatsapp');
     book.querySelector('#how').textContent = browseTours
-      ? 'Выберите страну или посмотрите все направления.'
+      ? 'Выберите страну или найдите курорт и отель по названию.'
       : 'Проверьте заявку перед отправкой в WhatsApp.';
     tabs.forEach((tab) => tab.setAttribute('aria-pressed', String(tab.dataset.mode === mode)));
     const options = book.querySelector('[data-tour-options]');
@@ -663,7 +688,7 @@ function initBooking(book) {
     const title = origin ? 'Откуда летим?' : goal ? 'Цель поездки' : visa ? 'Куда едете?' : 'Куда летим?';
     const placeholder = origin ? 'Город вылета' : visa ? 'Страна или виза' : services[mode].dest;
     const formMarkup = goal ? '' : `<form class="entry" novalidate>
-      <input type="search" maxlength="${origin && mode === 'tour' ? 50 : 70}" required aria-label="${placeholder}" placeholder="${placeholder}"
+      <input type="search" maxlength="${mode === 'tour' ? (origin ? 50 : 120) : 70}" required aria-label="${placeholder}" placeholder="${placeholder}"
         aria-describedby="place-error" autocomplete="off" autocapitalize="words">
       <button class="btn" type="submit">Выбрать</button></form>`;
     show(title, formMarkup +
@@ -694,7 +719,8 @@ function initBooking(book) {
           return;
         }
       }
-      commit(destination ? { dest: value, country: option.country || '', resort: option.resort || '' } : { [key]: value });
+      commit(destination ? { dest: value, country: option.country || '', resort: option.resort || '',
+        q: option.hotel || '', exactHotel: !!option.hotel } : { [key]: value });
       if (next) form.requestSubmit();
     }
 
@@ -710,7 +736,7 @@ function initBooking(book) {
       for (const option of options) {
         if (option.group && option.group !== lastGroup) {
           const heading = document.createElement('h3');
-          heading.textContent = option.group;
+          heading.textContent = option.group === 'Страны' && !query ? 'Страны · ' + directory.countries.length : option.group;
           list.append(heading);
           lastGroup = option.group;
         }
@@ -721,11 +747,7 @@ function initBooking(book) {
         const flag = goal ? '' : countryFlag(option.country || option.label);
         button.innerHTML = (flag || icon(option.symbol)) + '<span></span>' + (selected ? icon('check') : '');
         button.querySelector('span').textContent = option.label;
-        if (option.resort) {
-          const country = document.createElement('small');
-          country.textContent = option.country;
-          button.append(country);
-        }
+        if (option.resort || option.hotel) addPlaceCaption(button, option);
         button.onclick = () => choose(option);
         if (current && button.textContent === current) previous = button;
         list.append(button);
@@ -733,7 +755,8 @@ function initBooking(book) {
       list.scrollTop = scroll;
       previous?.focus({ preventScroll: true });
       hint.textContent = !options.length ? 'Совпадений нет. Можно ввести название вручную.' :
-        offline && mode === 'tour' ? 'Город или курорт можно ввести вручную.' : '';
+        offline && mode === 'tour' ? 'Каталог временно недоступен. Можно ввести название вручную.' :
+        options.filter(option => option.hotel).length === 30 ? 'Уточните название, чтобы сузить список отелей.' : '';
     }
     draw();
     list.onkeydown = event => {
@@ -770,9 +793,10 @@ function initBooking(book) {
         if (/[<>]/.test(input.value)) return choose({ label: input.value });
         const term = cityKey(input.value);
         const exact = options.filter(o => term && cityKey(o.label) === term);
-        if (destination && s.dest === input.value && s.resort) return choose({ label: s.dest, country: s.country, resort: s.resort });
+        if (destination && s.dest === input.value && (s.resort || s.exactHotel))
+          return choose({ label: s.dest, country: s.country, resort: s.resort, hotel: s.q });
         if (exact.length > 1) {
-          error.textContent = 'Выберите страну из списка.';
+          error.textContent = 'Выберите нужный вариант из списка.';
           list.querySelector('button')?.focus();
           return;
         }

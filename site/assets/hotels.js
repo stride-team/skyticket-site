@@ -3,7 +3,7 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
   'use strict';
   const stays = skyTicketHotels;
   const byId = new Map(stays.map((h) => [h.id, h]));
-  const countries = [...new Set(stays.map((h) => h.country))];
+  let countries = tourFeedCountries();
   const query = new URLSearchParams(location.search);
   const dateOK = (v) =>
     /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v)) && iso(new Date(v)) === v;
@@ -52,14 +52,43 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
   };
   const searchable = (h) =>
     normalize([h.name, h.country, names[h.country], h.resort, aliases[h.id] || ''].join(' '));
+  const words = term => term.split(/\s+/).map(normalize).filter(Boolean);
   window.hotelMatches = (h, term) => {
     const indexed = searchable(h);
-    return term
-      .split(/\s+/)
-      .map(normalize)
-      .filter(Boolean)
-      .every((word) => indexed.includes(word));
+    return words(term).every(word => indexed.includes(word));
   };
+  function tourHotels(feed) {
+    const rows = tourFeedOffers(feed);
+    const destinations = [...new Set([...tourFeedCountries(feed), ...rows.map(o => o.country)])]
+      .sort((a,b) => a.localeCompare(b, 'ru'));
+    const directory = bookingPlaces(feed, rows, destinations);
+    const key = (country, name) => country + '/' + cityKey(tourHotelName(name));
+    const curated = new Set(stays.map(h => key(h.country, h.name)));
+    const byHotel = new Map();
+    for (const row of rows) {
+      const id = key(row.country, row.hotel);
+      if (curated.has(id)) continue;
+      const item = byHotel.get(id) || { cities:new Set(), stars:0, photo:'' };
+      for (const city of tourResorts(row)) item.cities.add(city);
+      item.stars ||= tourvisorHotelStars(row);
+      item.photo ||= tourvisorPhoto(row.image);
+      byHotel.set(id, item);
+    }
+    const hotels = [];
+    for (const place of directory.hotels) {
+      const item = byHotel.get(key(place.country, place.hotel));
+      if (!item) continue;
+      const h = { country:place.country, name:place.hotel, resort:[...item.cities].join(', ') };
+      hotels.push({ ...h, indexed:searchable(h), stars:item.stars, photo:item.photo });
+    }
+    return { countries:directory.countries, hotels };
+  }
+  function exactTour(h) {
+    if (window.plannerLink) return window.plannerLink({ ...trip, country:h.country, q:h.name, exactHotel:true });
+    const params = new URLSearchParams({ country:h.country, q:h.name, exactHotel:'1' });
+    for (const key of ['adults','kids','origin']) if (trip[key]) params.set(key, trip[key]);
+    return '/goryashchie-tury/?' + params;
+  }
   const countryOf = (term) => countries.find((c) => normalize(c) === normalize(term));
   const tripData = () => window.currentTrip?.() || trip;
   document.addEventListener('click', event => {
@@ -75,8 +104,10 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
       if (t[key] != null && t[key] !== '') url.searchParams.set(key, t[key]);
     }
     if (useDestination && t.dest && t.dest !== 'Пока выбираю') {
-      const country = countryOf(t.dest);
-      url.searchParams.set(country ? 'country' : 'q', country || t.dest);
+      const country = t.country || countryOf(t.dest);
+      if (country) url.searchParams.set('country', country);
+      const term = t.q || t.resort || (!country && t.dest);
+      if (term) url.searchParams.set('q', term);
     }
     if (location.pathname.startsWith('/oteli/') && url.pathname !== '/oteli/') {
       for (const [key, value] of new URLSearchParams(location.search))
@@ -241,7 +272,8 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
       const inputs = tripData();
       const href = window.plannerLink({
         ...inputs,
-        dest: field.country.value || inputs.dest,
+        country: field.country.value,
+        dest: inputs.dest,
         q: field.q.value.trim(),
         stars: picks('stars').map(Number),
       });
@@ -282,10 +314,59 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
       row.append(clear);
       catalog.querySelector('.stay-concierge').before(row);
     }
+    function setCountries(list) {
+      const selected = field.country.value;
+      countries = list;
+      field.country.replaceChildren(new Option('Все страны', ''), ...countries.map(name => new Option(name, name)));
+      field.country.value = selected;
+    }
+    let pendingCountry = '', pendingFeed = true, extraHotels = [];
+    const note = catalog.querySelector('.stay-feed-note');
+    const section = catalog.querySelector('.stay-feed');
+    const listing = section.querySelector('.stay-feed-list');
+    const more = section.querySelector('[data-more-hotels]');
+    let filtered = [];
+    function appendHotels() {
+      const first = listing.childElementCount;
+      const fragment = document.createDocumentFragment();
+      for (const h of filtered.slice(first, first + 12)) {
+        const stayOnly = trip.mode === 'hotel';
+        const item = document.createElement(stayOnly ? 'button' : 'a');
+        item.className = 'stay-feed-item';
+        if (stayOnly) {
+          item.type = 'button';
+          item.onclick = () => window.askSky({ ...trip, country:h.country, names:[h.name + ' · ' + h.country], accommodation:true });
+        } else {
+          item.href = exactTour(h);
+        }
+        item.innerHTML = '<span class="stay-feed-photo">' + icon('bed') + '</span>' +
+          '<span class="stay-feed-copy"><span></span><strong></strong><small></small></span>' + icon('right');
+        const thumb = item.firstElementChild;
+        if (h.photo) {
+          const img = new Image();
+          img.alt = '';
+          img.loading = 'lazy';
+          img.onerror = () => img.remove();
+          img.src = h.photo;
+          thumb.append(img);
+        }
+        const [location, title, action] = item.querySelector('.stay-feed-copy').children;
+        location.innerHTML = countryFlag(h.country);
+        location.append([h.country, h.resort].filter(Boolean).join(' · '));
+        title.textContent = h.name + (h.stars ? ' ' + h.stars + '★' : '');
+        action.textContent = stayOnly ? 'Узнать стоимость проживания' : 'Найти туры';
+        fragment.append(item);
+      }
+      listing.append(fragment);
+      more.hidden = listing.childElementCount >= filtered.length;
+      if (first) listing.children[first]?.focus({ preventScroll:true });
+    }
+    more.onclick = appendHotels;
     function hydrate() {
       const params = new URLSearchParams(location.search);
-      field.q.value = (params.get('q') || '').slice(0, 90);
+      field.q.value = (params.get('q') || '').slice(0, 120);
       field.country.value = countryOf(params.get('country') || '') || '';
+      pendingCountry = !field.country.value && pendingFeed ? params.get('country') || '' : '';
       sort.value = ['stars', 'name', 'photos'].includes(params.get('sort')) ? params.get('sort') : '';
       checks.forEach((f) => (f.checked = params.getAll(f.name).includes(f.value)));
     }
@@ -298,12 +379,13 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
       window.refreshPicker(field.country);
       window.refreshPicker(sort);
       const text = field.q.value;
-      const country = field.country.value;
+      const country = field.country.value || pendingCountry;
       const tags = picks('feature');
       const stars = picks('stars');
       const applied = stars.length + tags.length;
       toggle.querySelector('span').textContent = applied || '';
       const params = new URLSearchParams(trip);
+      if (pendingCountry) params.set('country', pendingCountry);
       for (const [key, value] of new FormData(form)) if (value.trim()) params.append(key, value.trim());
       if (sort.value) params.set('sort', sort.value);
       const url = location.pathname + (params.size ? '?' + params : '');
@@ -330,8 +412,20 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
         if (!c.hidden) n++;
         grid.append(c);
       }
+      // The price feed does not confirm amenities or accommodation-only prices.
+      const terms = words(text);
+      filtered = tags.length ? [] : extraHotels.filter(h =>
+        (!country || h.country === country) && (!stars.length || stars.includes(String(h.stars))) &&
+        terms.every(term => h.indexed.includes(term)));
+      if (sort.value === 'stars') filtered.sort((a, b) => b.stars - a.stars);
+      if (sort.value === 'photos') filtered.sort((a, b) => Number(!!b.photo) - Number(!!a.photo));
+      listing.replaceChildren();
+      section.hidden = !filtered.length;
+      if (filtered.length) appendHotels();
+      n += filtered.length;
       count.textContent = n + ' ' + { one: 'отель', few: 'отеля', many: 'отелей' }[plural.select(n)];
-      catalog.querySelector('[data-no-results]').hidden = n > 0;
+      note.hidden = !pendingFeed && !note.textContent;
+      catalog.querySelector('[data-no-results]').hidden = n > 0 || pendingFeed;
       catalog.querySelector('.stay-results [data-reset-stay]').hidden = !(
         field.q.value ||
         country ||
@@ -366,6 +460,7 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
     catalog.querySelectorAll('[data-reset-stay]').forEach(
       (b) =>
         (b.onclick = () => {
+          pendingCountry = '';
           form.reset();
           sort.value = '';
           expand(false);
@@ -374,16 +469,37 @@ const skyTicketHotels = [{"id":"kuredu","name":"Kuredu Island Resort & Spa","cou
         }),
     );
     field.q.oninput = render;
-    form.onchange = sort.onchange = render;
+    field.country.onchange = () => { pendingCountry = ''; };
+    // Blurring the search box fires change before the result's click. The
+    // input event already rendered it, so keep the tapped link in the DOM.
+    form.onchange = event => { if (event.target !== field.q) render(); };
+    sort.onchange = render;
     form.onsubmit = (e) => {
       e.preventDefault();
       render();
       expand(false);
       count.scrollIntoView({ block: 'center' });
     };
+    setCountries(countries);
+    note.textContent = 'Загружаем отели из каталога туров…';
     hydrate();
     expand(checks.some((c) => c.checked));
     render();
+    // planner.js, which builds the exact hotel URLs, is deferred after this script.
+    document.addEventListener('DOMContentLoaded', async () => {
+      try {
+        const data = tourHotels(await loadTourFeed());
+        setCountries(data.countries);
+        extraHotels = data.hotels;
+        note.textContent = '';
+      } catch {
+        note.textContent = 'Не удалось загрузить отели из туров. Можно запросить подбор у менеджера.';
+      }
+      pendingFeed = false;
+      if (pendingCountry) field.country.value = countryOf(pendingCountry) || '';
+      pendingCountry = '';
+      render();
+    }, { once:true });
     window.addEventListener('pageshow', (e) => {
       if (e.persisted) {
         hydrate();

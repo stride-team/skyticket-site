@@ -1048,23 +1048,29 @@ body:has(dialog[open]) {
   background: linear-gradient(transparent, white);
   pointer-events: none;
 }
-.booking-places h3 {
+.booking-places h3, .pl-options h3 {
   margin: 7px 12px 4px;
   color: var(--letter);
   font-size: .89rem;
   letter-spacing: -.01em;
   font-weight: 650;
 }
-.booking-places button + h3 {
+.booking-places button + h3, .pl-options button + h3 {
   margin: 7px 0 4px;
   padding: 13px 12px 0;
   border-top: 1px solid var(--line);
 }
-.booking-places button span {
+.booking-places button span, .pl-options button span {
   flex: 1;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
-.booking-places small, .booking-hint {
+.choices button span small {
+  display: block;
+  margin-top: 2px;
+  line-height: 1.35;
+}
+.choices button span small, .booking-hint {
   color: var(--letter);
   font-size: .89rem;
   font-weight: 550;

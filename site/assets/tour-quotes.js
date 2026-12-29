@@ -23,6 +23,7 @@ const tourQuotes = (() => {
       return { reason: 'Для туристов 16–17 лет стоимость поездки уточнит менеджер.' };
     }
     const query = { adults: group.adults, ages, departureCity: group.origin };
+    if (country && group.hotel) query.hotel = tourHotelName(group.hotel);
     if (plan.from) {
       if (plan.to <= today() || plan.from < today() || Date.parse(plan.to) - Date.parse(plan.from) > 20 * 86400000)
         return { reason: 'Для расчёта выберите будущие даты вылета в пределах 21 дня.', action: 'dates' };
@@ -154,6 +155,7 @@ const tourQuotes = (() => {
       const seen = new Set();
       return job.offers.filter(row => typeof row?.tourId === 'string' && numericId.test(row.tourId) &&
           (row.country == null || row.country === query.country) &&
+          (!query.hotel || (typeof row.title === 'string' && cityKey(tourHotelName(row.title)) === cityKey(query.hotel))) &&
           (row.adults == null || row.adults === query.adults) &&
           (row.children == null || row.children === query.ages?.length) &&
           (row.ages === undefined || sameAges(row.ages, query.ages)) &&

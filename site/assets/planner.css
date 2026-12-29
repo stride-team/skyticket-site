@@ -1125,6 +1125,15 @@
   .pl-search .field:not([data-open='dates']) > .icon { display: none; }
 }
 .pl-sheet .entry { margin-bottom: 0; }
+.pl-hotel-search {
+  justify-self: start;
+  text-align: left;
+  font-size: .9rem;
+  line-height: 1.35;
+  margin-top: -10px;
+  min-height: 40px;
+}
+.pl-hotel-search .icon { width: 17px; height: 17px; flex-shrink: 0; }
 .pl-sheet .choices button { overflow-wrap: anywhere; }
 .pl-sheet .choices button > .icon:last-child { margin-left: auto; }
 .pl-lookup { position: relative; }
