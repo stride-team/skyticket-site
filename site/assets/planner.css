@@ -1047,6 +1047,8 @@
 .pl-live-card .pl-links {
   flex-wrap: wrap;
 }
+.pl-directory-card.pl-without-media { grid-template-columns: 1fr; }
+.pl-without-media .pl-copy { width: 100%; }
 .pl-directory-card .pl-links {
   justify-content: space-between;
 }
@@ -1081,6 +1083,23 @@
   font-size: .83rem;
   font-weight: 550;
 }
+.pl-rooms {
+  margin-block: 16px;
+  border: 1px solid var(--line);
+  padding: clamp(16px, 2vw, 24px);
+  border-radius: 20px;
+  overflow-wrap: anywhere;
+  background: white;
+}
+.pl-rooms h3 {font-size: 1.15rem; letter-spacing: -.02em;}
+.pl-rooms p {font-size: .9rem; line-height: 1.55; margin: 6px 0; color: var(--letter);}
+.pl-rooms .btn {min-height: 44px; margin-top: 12px; white-space: normal;}
+.pl-rooms .pl-room-plan {display:grid; grid-template-columns: repeat(auto-fit,minmax(min(230px,100%),1fr)); gap: 8px; margin: 12px 0;}
+.pl-room-plan div {font-size: .9rem; padding:12px; border-radius:12px; background: var(--soft);}
+.pl-room-plan b {display:block; color: var(--blue); margin-bottom: 4px;}
+.pl-room-match {border-top:1px solid var(--line);margin-top:16px;padding-top:16px;}
+.pl-room-match strong {font-size: 1.05rem;}
+.pl-rooms [role="status"] {color:var(--blue); font-weight: 600;}
 .pl-quote-info {
   display: flex;
   align-items: center;

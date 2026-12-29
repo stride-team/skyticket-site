@@ -1,7 +1,7 @@
 // A party quote is a provider-calculated total for the exact query.
 // Never use the two-adult feed as a source for this price.
 function tourQuotePhoto(value) {
-  return typeof value === 'string' && value.length <= 300 && !/\/reg-/i.test(value) &&
+  return typeof value === 'string' && value.length <= 300 && !/\/(?:reg-|hotel_(?:country|region)_)/i.test(value) &&
     /^https:\/\/static\.tourvisor\.ru\/hotel_pics\/(?!reg-)[a-z0-9_/-]+\.(?:jpg|jpeg|webp|png)$/i.test(value) ? value : '';
 }
 
@@ -18,9 +18,9 @@ const tourQuotes = (() => {
     }
     const ages = ageList(group);
     if (group.standard && !missingFare) return {};
-    // The supplier's child selector ends at 15. Keep the actual party in
-    // the enquiry instead of silently repricing teenagers as adults.
-    if (ages?.some(age => age > 15)) {
+    // Older teens require an explicit age option observed in this city's form.
+    const available = childAgeOptions[group.origin];
+    if (ages?.some(age => age > 15 && (!Array.isArray(available) || !available.includes(age)))) {
       return { manualParty:true, reason:'Для семьи с детьми 16–17 лет стоимость и размещение уточнит менеджер.' };
     }
     if (!['Бишкек', 'Алматы', 'Ташкент'].includes(group.origin)) {
@@ -67,6 +67,7 @@ const tourQuotes = (() => {
     return {
       id, hotel, price, currency: 'KGS', priceBasis: 'party', country: text(country),
       destination: text(detail ? raw.destination : raw.resort), departureDate: raw.date, nights: raw.nights,
+      ...(Number.isInteger(raw.transitNights) && raw.transitNights>0 && raw.transitNights<raw.nights && {transitNights:raw.transitNights}),
       room: text(raw.room), meal: text(raw.meal), flight: text(raw.flight), operator: text(raw.operator),
       hotelRating: Number.isFinite(raw.rating) ? raw.rating : 0, hotelStars: raw.stars,
       description: tourHotelDescription(raw), program: condition(raw.program), services: condition(raw.services),

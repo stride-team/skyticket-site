@@ -1047,6 +1047,12 @@
     let nextPhoto = 0;
     function showNext() {
       if (nextPhoto < sources.length) return setImage(sources[nextPhoto++], 'Фото отеля', hotelTitle(offer.hotel));
+      if (card.hasAttribute('data-hotel-only')) {
+        photo.onerror = null;
+        media.hidden = true;
+        card.classList.add('pl-without-media');
+        return;
+      }
       if (destinationImage && destinationImage !== fallback && nextPhoto++ === sources.length)
         return setImage(destinationImage, 'Иллюстрация направления');
       photo.onerror = null;
@@ -1256,6 +1262,37 @@
     market = { source:liveOffers, key:windowKey, until, rows, covered, destinations, represents };
     return market;
   }
+  // A concurrent catalogue read may finish after a full price check. Block
+  // only the outdated generation of a prepared fare, until its original TTL.
+  const withdrawnPrepared = new Map();
+  function currentFeed(rows) {
+    const now = Date.now();
+    for (const [id, prior] of withdrawnPrepared) if (prior.until <= now) withdrawnPrepared.delete(id);
+    return !withdrawnPrepared.size ? rows : rows.filter(o => !o.prepared ||
+      !withdrawnPrepared.has(o.id) || Date.parse(o.observedAt) > withdrawnPrepared.get(o.id).observed);
+  }
+  function reconcilePrepared(query, confirmed, first, started) {
+    if (query.explore || query.departureCity !== 'Бишкек' || query.adults !== 2 ||
+        query.ages?.length !== 0 || !liveOffers?.some(o => o.prepared && o.country === query.country)) return;
+    // A flexible search checks only the provider's next 21 days and 6–14 nights.
+    const from = Math.max(Date.parse(first) + 86400000, Date.parse(query.dateFrom) || 0);
+    const to = Date.parse(query.dateTo) || from + 20 * 86400000;
+    const min = query.nightsMin ?? (query.nightsMax ? Math.max(1, query.nightsMax - 10) : 6);
+    const max = query.nightsMax ?? (query.nightsMin ? Math.min(28, query.nightsMin + 10) : 14);
+    const hotel = query.hotel && cityKey(tourHotelName(query.hotel));
+    const current = new Set(confirmed.map(o => fareKey(o) + '/' + o.price));
+    let changed = false;
+    for (const o of liveOffers) {
+      if (!o.prepared || o.country !== query.country || Date.parse(o.observedAt) > started ||
+          (hotel && cityKey(tourHotelName(o.hotel)) !== hotel) || o.nights < min || o.nights > max ||
+          Date.parse(o.departureDate) < from || Date.parse(o.departureDate) > to ||
+          current.has(fareKey(o) + '/' + o.price)) continue;
+      withdrawnPrepared.set(o.id, { observed:Date.parse(o.observedAt), until:Date.parse(o.expiresAt) });
+      changed = true;
+    }
+    if (changed) liveOffers = currentFeed(liveOffers);
+    return changed;
+  }
   function visibleOffers(active, now, first) {
     const feed = catalogue(now, first);
     const travellers = group();
@@ -1263,11 +1300,18 @@
     if (!active.length) return feed.rows;
     const rows = travellers.hotel ? feed.rows.filter(o =>
       cityKey(tourHotelName(o.hotel)) === cityKey(tourHotelName(travellers.hotel))) : feed.rows;
+    if (rows.some(o => o.prepared)) {
+      const updates = new Set(active.map(fareKey));
+      const remaining = rows.filter(o => !o.prepared || !updates.has(fareKey(o)));
+      const known = new Set(remaining.map(fareKey));
+      return remaining.concat(active.filter(o => !known.has(fareKey(o))));
+    }
     return rows.concat(active.filter(o => !feed.represents(o)));
   }
   const quoteInfo = get('.pl-quote-info');
   const quoteAction = get('[data-party-action]');
   const invite = get('.pl-invite');
+  const roomPanel = get('[data-room-panel]');
   const defaultNote = get('.pl-note').textContent;
   function resetQuotes() {
     clearTimeout(quotes.timer);
@@ -1281,7 +1325,10 @@
     const selected = country.value || pendingCountry || '';
     const travellers = group();
     const feed = catalogue(now, first);
-    const key = JSON.stringify([selected, travellers, plan.from, plan.to, plan.min, plan.max]);
+    const support = travellers.kids && typeof childAgeOptions!=='undefined' &&
+      childAgeValues(travellers.ages,travellers.kids)?.filter(age=>age>15)
+        .map(age=>childAgeOptions[travellers.origin]?.includes?.(age)===true);
+    const key = JSON.stringify([selected, travellers, plan.from, plan.to, plan.min, plan.max,support]);
     // A day change refreshes the catalogue, but is not permission to repeat
     // a paused request. Keep its queue and deadline if the criteria still apply.
     const sameDay = quotes.first === first;
@@ -1293,6 +1340,8 @@
     const requestedHotel = selected && travellers.hotel && cityKey(tourHotelName(travellers.hotel));
     const needed = !travellers.standard ? destinations : destinations.filter(name => {
       if (!feed.covered.has(name)) return true;
+      // Prepared prices are a first page. Keep looking for this destination.
+      if (selected && feed.rows.some(o => o.country === name && o.prepared)) return true;
       if (!requestedHotel && !requestedResort) return false;
       return !feed.rows.some(o => o.country === name &&
         (!requestedHotel || cityKey(tourHotelName(o.hotel)) === requestedHotel) &&
@@ -1434,6 +1483,7 @@
     }
     async function checkCountry(query) {
       const name = query.country;
+      const started = Date.now();
       let result = {};
       try {
         const rows = await tourQuotes.search(query, signal, partial => {
@@ -1455,7 +1505,10 @@
           run.cached.delete(name);
           countryUntil.delete(name);
         }
-        accept(name, rows);
+        const changed = quotes === run && travellers.standard && result.cached === false &&
+          result.incomplete === false && !result.retryAfter && reconcilePrepared(query, rows, first, started);
+        // Even an empty response can change the filter options.
+        if (!accept(name, rows) && changed) run.offers = run.offers.slice();
       } catch (error) {
         if (signal.aborted) return;
         run.unavailable.add(name);
@@ -1710,6 +1763,14 @@
     quotes.visiblePrice = !quotes.hotelOnly && !examples && groups.length > 0;
     renderQuoteNote();
     renderLiveChanges(nearby ? liveChanges(groups, plan) : []);
+    if (roomPanel) {
+      const primary = quotes.queries?.length===1 && destination && !quotes.busy && !quotes.visiblePrice &&
+        !(quotes.retryAt > Date.now()) && !quotes.reason && !legacyFeatures.length ? quotes.queries[0] : null;
+      const filters = {destination,requestedResort,exactHotel,query,stars,chosen};
+      showRoomSearch(roomPanel, primary, [filters,meal.value,flight.value,maxPrice], offer =>
+        (!meal.value || tourvisorMealName(offer)===meal.value) &&
+        (!flight.value || tourvisorFlightName(offer.flight)===flight.value) && matchesHotel(offer,filters),maxPrice,offerDuration);
+    }
     if (nearby || quotes.hotelOnly) coverage.hidden = true;
     list.hidden = !groups.length;
     const pages = Math.max(1, Math.ceil(groups.length / livePageSize));
@@ -1818,7 +1879,7 @@
       lastAttempt = Date.now();
       try {
         const feed = await loadTourFeed();
-        liveOffers = tourFeedOffers(feed);
+        liveOffers = currentFeed(tourFeedOffers(feed));
         // Build this directory once per feed, not for every batch of prices.
         sourceCountries = [...new Set([...tourFeedCountries(feed), ...liveOffers.map(o => o.country)])];
         liveFetchFailed = false;

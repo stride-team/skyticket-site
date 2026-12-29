@@ -183,7 +183,7 @@ const tourFeedOrigin = () => document.querySelector('meta[name="tour-feed-origin
 const tourFeedURL = () => tourFeedOrigin() + '/data/tourvisor.json';
 
 // The searchable hotel directory is independent of inventory and never carries a quote.
-let pendingFeed, hotelDirectory = [];
+let pendingFeed, hotelDirectory = [], childAgeOptions = {};
 function reserveHotels() { return hotelDirectory; }
 async function readCatalog(url, timeout) {
   const response = await fetch(url, {cache:'no-cache',signal:AbortSignal.timeout(timeout)});
@@ -202,6 +202,7 @@ async function combinedCatalog() {
     }).catch(() => null),
     readCatalog(backupURL, 4500).catch(() => null),
   ]);
+  childAgeOptions = reserve?.childAgeOptions || (usingMirror && primary?.childAgeOptions) || {};
   if (Array.isArray(reserve?.hotels)) {
     hotelDirectory = reserve.hotels.filter(h => typeof h?.country === 'string' && typeof h.hotel === 'string' &&
       h.hotel.trim() && h.hotel.length <= 120 && !/[<>]/.test(h.hotel))
@@ -218,12 +219,22 @@ async function combinedCatalog() {
     offers:tourFeedOffers(reserve), pendingOffers:reserve.pendingOffers };
   // A full mirror already includes the reserve. Never reintroduce a price
   // from another revision or a pending offer hidden by the current feed.
-  if (usingMirror || !reserve?.offers.length || primary.generatedAt !== reserve.generatedAt) return primary;
+  if (usingMirror || !reserve?.offers.length) return primary;
+  const sameRevision = primary.generatedAt === reserve.generatedAt;
   const eligible = new Set((Array.isArray(primary.sources) ? primary.sources : [])
     .filter(s => s?.status === 'error' || s?.status === 'partial').map(s => s.id));
   const known = new Set(primary.offers.map(o => o?.id));
   if (Array.isArray(primary.pendingOffers)) for (const row of primary.pendingOffers) known.add(row?.id);
-  const extras = reserve.offers.filter(o => eligible.has(o?.sourceId) && !known.has(o.id));
+  // A fresh party calculation is independent of the scheduled feed. Never
+  // let it replace a currently priced destination or a withdrawn offer.
+  const covered = new Set(tourFeedOffers(primary).map(o=>o.country));
+  const prepared = new Set(tourFeedOffers(reserve).filter(o=>o.prepared===true && !covered.has(o.country)));
+  const extras = reserve.offers.filter(o => {
+    if (!o?.id || known.has(o.id)) return false;
+    if (o.prepared === true ? !prepared.has(o) : !sameRevision || !eligible.has(o.sourceId)) return false;
+    known.add(o.id);
+    return true;
+  });
   return extras.length ? {...primary,offers:primary.offers.concat(extras)} : primary;
 }
 function loadTourFeed() {
@@ -314,7 +325,7 @@ let hotelSource, hotelIndex;
 function hotelIdentity(offer) {
   const norm = s => typeof s === 'string' ? clean(s).normalize('NFC').toLowerCase() : '';
   const name = norm(tourHotelName(offer.hotel));
-  const area = norm(offer.destination).replace(/[ ,·]+\d[\d ]* *м до моря$/u,'').replace(/горящий тур$/u,'').trim();
+  const area = norm(offer.destination).replace(/горящий тур$/u,'').trim().replace(/[ ,·]+\d[\d ]* *м до моря$/u,'').trim();
   return name && area && offer.country ? JSON.stringify([offer.country,name,area]) : '';
 }
 function hotelReference(offer) {
@@ -350,7 +361,7 @@ function hotelImageURLs(offer) {
   const result = new Set();
   for (const src of [offer.image, ...(Array.isArray(offer.images) ? offer.images.slice(0,12) : [])]) {
     if (typeof src !== 'string' || src.length > 300) continue;
-    const safe = tourvisorPhoto(src) || (!/\/reg-/i.test(src) &&
+    const safe = tourvisorPhoto(src) || (!/\/(?:reg-|hotel_(?:country|region)_)/i.test(src) &&
       /^https:\/\/static\.tourvisor\.ru\/hotel_pics\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.(?:jpe?g|png|webp)$/i.test(src) && src);
     if (safe) result.add(safe);
   }
