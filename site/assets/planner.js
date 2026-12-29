@@ -1350,6 +1350,9 @@
         o.nights >= plan.min && o.nights <= plan.max);
     });
     const missingFare = liveOffers !== undefined && needed.length > 0 && (!selected || sourceCountries.includes(selected));
+    // A newly loaded catalogue may coincide with fresh exact-party quotes in
+    // the server reserve. Renders, countdowns and filter changes don't poll it.
+    if (keepSearch && sameDay && quotes.feed?.source !== feed.source) quotes.refreshReserve?.(needed);
     const meta = { key, first, feed, directory:sourceCountries, total:destinations.length,
       overview:!selected, requestedResort };
     if (keepSearch && sameDay && selected && (!travellers.standard || missingFare === quotes.missingFare)) {
@@ -1391,14 +1394,15 @@
     let providerUntil = 0;
     // Check the whole matching cache independently of the two live workers.
     // Even a final empty result outranks a late response from this snapshot.
-    function preview(queries) {
-      if (!run.overview || !tourQuotes.reserve || !queries.length) return;
+    function preview(queries, recovery = false) {
+      if ((!run.overview && !recovery) || !tourQuotes.reserve || !queries.length) return;
+      const requested = new Set(queries.map(q => q.country));
       tourQuotes.reserve(queries, signal).then(saved => {
         if (quotes !== run || signal.aborted) return;
         const active = new Set(run.queries.map(q => q.country));
         let changed = false;
         for (const [name, rows] of saved) {
-          if (!active.has(name) || answered.has(name) || !rows.length) continue;
+          if (!requested.has(name) || !active.has(name) || answered.has(name) || !rows.length) continue;
           if (accept(name, rows)) {
             run.cached.add(name);
             changed = true;
@@ -1407,6 +1411,15 @@
         if (changed) renderLive(true, true);
       }).catch(() => {}); // Live prices remain independent of this optional read.
     }
+    run.refreshReserve = needed => {
+      if (!run.failed && !run.blocked) return;
+      const eligible = new Set(needed);
+      // reserveOnly accepts overview queries. Keep all original criteria and
+      // skip hotel-specific searches, which this endpoint cannot represent.
+      const missing = retryTargets().filter(q => eligible.has(q.country) && !q.hotel && !q.tourId &&
+        !run.pending.has(q.country) && !answered.has(q.country) && !parts.get(q.country)?.length);
+      preview(missing.map(q => ({...q, explore:true})), true);
+    };
     function scheduleExpiry() {
       clearTimeout(run.expiry);
       if (!run.offers.length) return;
