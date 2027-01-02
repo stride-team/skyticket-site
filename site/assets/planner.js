@@ -272,7 +272,7 @@
   let pendingCountry = !country.value ? current.get('country') : null;
   let pendingResort = !resort.value ? current.get('resort') : null;
   let pendingMeal = !meal.value ? current.get('meal') : null;
-  const livePageSize = 20;
+  const livePageSize = 10;
   const readPage = (query) => {
     const values = query.getAll('page');
     return values.length === 1 && /^[1-9]\d*$/.test(values[0])
@@ -846,7 +846,8 @@
       ? String(offer.hotelId).trim() : '';
     if (providerId && providerId !== '0') return JSON.stringify([country, 'id', providerId]);
     const resorts = [...new Set(resortNames(offer).map(cityKey).filter(Boolean))].sort();
-    return JSON.stringify([country, 'name', hotelKey(offer.hotel), resorts]);
+    // Unnamed Fortuna packages at the same resort can differ only by class.
+    return JSON.stringify([country, 'name', hotelKey(offer.hotel), resorts, listedStars(offer)]);
   }
   function matchesHotel(offer, { destination, requestedResort, exactHotel, query, stars, chosen }) {
     if (destination && offer.country !== destination) return false;
@@ -1394,6 +1395,69 @@
     }
     run.controller = new AbortController();
     const signal = run.controller.signal;
+    // Read all destinations in one operation. A first-page cache miss
+    // for a party can start one preview, never a queue of 25 searches.
+    if (run.overview && tourQuotes.directory) {
+      run.directoryOnly=true;
+      run.cached=new Set();
+      run.pending=new Set();
+      run.unavailable=new Set();
+      const parts=new Map();
+      let generation=0;
+      function watchPrices() {
+        clearTimeout(run.expiry);
+        run.offers=run.offers.filter(o=>validLive(o,Date.now(),today()));
+        if (!run.offers.length) return;
+        const until=Math.min(...run.offers.map(o=>Date.parse(o.expiresAt)));
+        run.expiry=setTimeout(()=>{
+          if (signal.aborted || run!==quotes) return;
+          watchPrices();
+          if (!run.busy) update(run.queries);
+          renderLive(true,true);
+        },Math.max(0,until-Date.now()+10));
+      }
+      const update=queries=>{
+        const call=++generation;
+        run.queries=queries;
+        run.busy=true;
+        const current=()=>!signal.aborted && run===quotes && call===generation;
+        tourQuotes.directory(queries,signal).then(async result=>{
+          if (signal.aborted || run!==quotes || call!==generation) return;
+          parts.clear();
+          for (const {country:name} of queries) {
+            const rows=result.get(name)?.filter(o=>validLive(o,Date.now(),today()));
+            if (rows?.length) parts.set(name,rows);
+          }
+          run.offers=[...parts.values()].flat();
+          rememberOfferAges(group(),run.offers);
+          if (run.offers.length || call!==1 || travellers.standard || travellers.hotel ||
+              document.hidden || livePage!==1 || !queries.length || q.value || resort.value || pendingResort) return;
+          const firstQuery = queries.find(item=>item.country==='ОАЭ') ||
+            queries.find(item=>item.country==='Египет') || queries[0];
+          if (!firstQuery.explore) return;
+          const show=rows=>{
+            if (!current()) return;
+            run.offers=rows.filter(o=>o.country===firstQuery.country && validLive(o,Date.now(),today()));
+            rememberOfferAges(group(),run.offers);
+            watchPrices();
+            renderLive(true,true);
+          };
+          const rows=await tourQuotes.search(firstQuery,signal,show);
+          if (current()) show(rows);
+        }).catch(()=>{}).finally(()=>{
+          if (signal.aborted || run!==quotes || call!==generation) return;
+          run.busy=false;
+          watchPrices();
+          renderLive(true,true);
+        });
+      };
+      run.extend=queries=>{
+        if (JSON.stringify(queries)!==JSON.stringify(run.queries)) update(queries);
+      };
+      run.refreshReserve=()=>{ if (!run.busy) update(run.queries); };
+      update(run.queries);
+      return;
+    }
     run.pending = new Set();
     run.queue = [];
     run.unavailable = new Set();
@@ -1408,13 +1472,16 @@
     // Even a final empty result outranks a late response from this snapshot.
     function preview(queries, recovery = false) {
       if ((!run.overview && !recovery) || !tourQuotes.reserve || !queries.length) return;
-      const requested = new Set(queries.map(q => q.country));
+      // A reserve read started before a live update or expiry must not
+      // repopulate that country's newer snapshot, even if it is now empty.
+      const requested = new Map(queries.map(q => [q.country,parts.get(q.country)]));
       tourQuotes.reserve(queries, signal).then(saved => {
         if (quotes !== run || signal.aborted) return;
         const active = new Set(run.queries.map(q => q.country));
         let changed = false;
         for (const [name, rows] of saved) {
-          if (!requested.has(name) || !active.has(name) || answered.has(name) || !rows.length) continue;
+          if (!requested.has(name) || requested.get(name) !== parts.get(name) ||
+              !active.has(name) || answered.has(name) || !rows.length) continue;
           if (accept(name, rows)) {
             run.cached.add(name);
             changed = true;
@@ -1441,7 +1508,12 @@
         const first = today(), now = Date.now();
         for (const [name, rows] of parts) {
           const valid = rows.filter(o => validLive(o, now, first));
-          if (rows.length && !valid.length && !run.pending.has(name) && (run.failed || run.overview)) {
+          if (valid.length === rows.length) continue;
+          if (!valid.length && !run.pending.has(name) && (run.failed || run.overview)) {
+            // Allow only a new reserve read on the next catalogue refresh.
+            // A confirmed empty answer never expires through this branch.
+            answered.delete(name);
+            run.cached.delete(name);
             run.unavailable.add(name);
             run.failed = true;
           }
@@ -1510,13 +1582,56 @@
       const name = query.country;
       const started = Date.now();
       let result = {};
+      let preview;
+      let pending = true;
+      run.later = undefined;
+      if (!query.explore && !query.dateFrom && !query.dateTo && !query.hotel &&
+          tourQuotes.directory && tourQuotes.reserve) {
+        // Let quick answers win. For a longer search, show confirmed
+        // later departures from the local database without starting a job.
+        const eligible = () => pending && !signal.aborted && quotes===run &&
+          !document.hidden && !run.offers.length && livePage===1;
+        preview = setTimeout(async ()=>{
+          if (!eligible()) return;
+          try {
+            const later = {...query,dateFrom:shift(first,22),dateTo:shift(first,42)};
+            const saved=await tourQuotes.reserve([{...later,explore:true}],signal);
+            if (!eligible()) return;
+            const rows=saved.get(name)?.filter(o=>validLive(o,Date.now(),today()));
+            if (!rows?.length) return;
+            run.later=later;
+            if (accept(name,rows)) renderLive(true,true);
+          } catch { /* The primary search is independent of this local read. */ }
+        },420);
+      }
       try {
-        const rows = await tourQuotes.search(query, signal, partial => {
+        const search = criteria => tourQuotes.search(criteria, signal, partial => {
           if (signal.aborted) return;
+          if (!partial.length && run.later && !criteria.dateFrom) return;
+          if (partial.length && !criteria.dateFrom) run.later=undefined;
           answered.add(name);
           run.cached.delete(name);
           if (accept(name, partial)) renderLive(true, true);
         }, info => { result = info; });
+        let rows = await search(query);
+        pending=false;
+        if (signal.aborted || run!==quotes) return;
+        if (rows.length) run.later=undefined;
+        else if (run.later && parts.get(name)?.length) {
+          query=run.later;
+          rows=parts.get(name).filter(o=>validLive(o,Date.now(),today()));
+          // The first window does not establish completeness for these rows.
+          result={...result,incomplete:true};
+        }
+        // Never shift a requested date or retry a refusal. With flexible
+        // dates, one more window can cover less frequent departures.
+        if (result.emptyWindow && !query.explore && !query.dateFrom && !query.dateTo &&
+            !document.hidden && livePage===1 && !run.offers.length && !query.hotel) {
+          query={...query,dateFrom:shift(first,22),dateTo:shift(first,42)};
+          run.later=query;
+          result={};
+          rows=await search(query);
+        }
         if (signal.aborted) return;
         answered.add(name);
         if (result.incomplete) incomplete.add(name);
@@ -1539,6 +1654,9 @@
         run.unavailable.add(name);
         if (parts.get(name)?.length) run.cached.add(name);
         pauseRetry(name, error);
+      } finally {
+        pending=false;
+        clearTimeout(preview);
       }
       if (quotes !== run || signal.aborted) return;
       run.incomplete = incomplete.size > 0;
@@ -1649,7 +1767,7 @@
     const checking = (priced ? 'Ищем ещё туры' : 'Проверяем цены') +
       (!allCountries && quotes.busy ? ' · ' + (country.value || pendingCountry) : '') + '.';
     const context = quotes.manualPreferences ? 'Условия тура учтём как пожелания, пока показываем только отели.' :
-      quotes.hotelOnly ?
+      quotes.directoryOnly ? '' : quotes.hotelOnly ?
       (!quotes.busy && !quotes.failed && !quotes.incomplete && !quotes.reason ? 'По выбранным условиям нет туров с ценой. Менеджер уточнит варианты.' : '') :
       priced ? (overview && !quotes.busy && !quotes.failed ? 'Выберите страну, чтобы увидеть больше вариантов.' : '') :
       !quotes.examples ? '' :
@@ -1664,7 +1782,10 @@
       allCountries ? names.join(' и ') + ' — ' + message.toLowerCase() : message) + '.' : '';
     const outstanding = overview && new Set([...quotes.queue.map(q => q.country), ...quotes.pending, ...quotes.unavailable]);
     const progress = overview ? 'Проверено стран — ' + Math.max(0, quotes.total - outstanding.size) + ' из ' + quotes.total + '.' : '';
-    const hint = quotes.reason || (waiting ? 'Поиск продолжается. Можно передать параметры менеджеру.' : quotes.busy ? checking :
+    const hint = quotes.reason || (quotes.directoryOnly && !quotes.busy ?
+      (priced ? 'Выберите страну, чтобы посмотреть все отели и варианты размещения.' :
+        'Выберите страну, чтобы проверить цены для вашего состава.') :
+      waiting ? 'Поиск продолжается. Можно передать параметры менеджеру.' : quotes.busy ? checking :
       quotes.incomplete && !quotes.failed ? 'Поиск завершён не полностью. Менеджер уточнит варианты.' : '');
     const retry = !quotes.busy && quotes.failed;
     const saved = retry && priced
@@ -1685,7 +1806,8 @@
       const time = deadline.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'});
       pause = (cooling ? 'Кнопка станет доступна ' : 'Часть стран можно проверить ') + date + 'в ' + time + '.';
     }
-    const dates = priced && !travellers.standard && !plan.from ? 'Ближайшие 21 день.' : '';
+    const dates = priced && quotes.later ? 'Вылеты ' + period(quotes.later.dateFrom,quotes.later.dateTo,true) + '.' :
+      priced && !travellers.standard && !plan.from ? 'Ближайшие 21 день.' : '';
     const nights = priced && !travellers.standard && plan.min === 1 && plan.max === 365 ? '6–14 ночей.' : '';
     const message = [progress, hint, saved, failure,
       pause, context, dates, nights,
@@ -1781,7 +1903,7 @@
     const hotelFiltersOnly = !legacyFeatures.length && !meal.value && !pendingMeal && !flight.value;
     const showDirectory = !pendingDestination && !quotes.action && liveOffers !== undefined &&
       (quotes.manualParty || (hotelFiltersOnly && !maxPrice && (!selection.offers.length || (examples && quotes.failed)) &&
-        (quotes.failed || quotes.incomplete || destination || chosen || query || liveFetchFailed)));
+        (quotes.directoryOnly || quotes.failed || quotes.incomplete || destination || chosen || query || liveFetchFailed)));
     const directory = showDirectory ? directoryGroups(reserveHotels().concat(examples ? matching : []),
       { destination, requestedResort, exactHotel, query, stars, chosen }, selectedOrder) : [];
     quotes.hotelOnly = directory.length > 0;
@@ -1936,6 +2058,7 @@
         const categories=parameters.getAll('stars');
         if(categories.length) query.stars=categories.join(',');
         query.order=selectedOrder || (parameters.size?'price':'date');
+        query.size=String(livePageSize);
         if(livePage>1) query.page=String(livePage);
       }
       const key=JSON.stringify([mode,query]);
@@ -1949,6 +2072,9 @@
           ++sequence;
           clearTimeout(debounce);
           loading='';
+          // The cancelled request cleared the displayed page's expiry timer.
+          // Reuse the original deadlines when the visitor restores its filters.
+          scheduleLiveExpiry();
         }
         return false;
       }

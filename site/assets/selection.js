@@ -11,7 +11,7 @@ const tourSelection = (() => {
   const dock = document.querySelector('[data-dock]');
   const cart = document.querySelector('[data-cart]');
   const params = new URLSearchParams(location.search);
-  const portable = location.hash.startsWith('#draft.v1.') && !params.has('view');
+  const portable = /^#draft\.v[12]\./.test(location.hash) && !params.has('view');
   const shared = root ? !portable && (!!location.hash || params.has('view')) :
     params.get('returnTo') === 'selection' && !!location.hash;
   let storage;
@@ -175,7 +175,7 @@ const tourSelection = (() => {
     const pictures = new Map([...find('[data-pictures]').content.children]
       .map(el => [el.dataset.country, el.dataset.image]));
     const recipient = first(template, '[data-ask]').href;
-    const money = new Intl.NumberFormat('ru-KG');
+    const money = new Intl.NumberFormat('ru-RU', { useGrouping: true });
     const frequency = 5 * 60 * 1000;
     let feed;
     let commonGroup;
@@ -185,44 +185,117 @@ const tourSelection = (() => {
     let timer;
     let copied;
 
+    const composer = find('[data-share-tools]');
+    const outbox = find('[data-outbox]');
+    const letter = find('[data-letter]');
+    const copyText = find('[data-copy-text]');
+    const info = find('[data-send-feedback]');
+    let emoji = true;
+    const narrow = matchMedia('(max-width: 980px)');
+    const sizePreview = () => { outbox.open = !narrow.matches; };
+    sizePreview();
+    narrow.addEventListener('change', sizePreview);
+    const currentRows = () => model.resolve(items, feed, quotes);
+    function edit(opener, item) {
+      if (shared) return;
+      sync();
+      if (!item && items.length >= model.limit) {
+        feedback.hidden = false;
+        feedback.textContent = 'В подборке уже 8 туров. Уберите один вариант, чтобы добавить другой.';
+        feedback.scrollIntoView({block:'nearest'});
+        return;
+      }
+      selectionEditor.open({item, opener, onSave(value) {
+        sync();
+        const index = item ? items.findIndex(row => row.id === item.id) : items.length;
+        if (index === -1) return 'Вариант удалён в другой вкладке. Закройте форму и добавьте его заново.';
+        if (!item && items.length >= model.limit) return 'В подборке уже 8 туров.';
+        if (!model.isManual(value)) return 'Не удалось сохранить предложение. Повторите ввод.';
+        const next = items.slice();
+        next[index] = value;
+        const safe = model.selectionItems(next);
+        if (!safe.length || !model.encode(safe)) return 'Проверьте данные тура и длину названия отеля.';
+        save(safe);
+        requestAnimationFrame(() => first(list.children[index], '[data-edit]')?.focus({preventScroll:true}));
+      }});
+    }
+    for (const add of root.querySelectorAll('[data-operator]')) {
+      add.hidden = shared;
+      add.onclick = () => edit(add);
+    }
     function shareLink() {
-      const address = location.origin + path + '?view=client' + model.encode(items);
+      return location.origin + path + '?view=client' + model.encode(items);
+    }
+
+    function updateMessage(rows = currentRows()) {
+      if (shared || !items.length) return '';
+      const address = shareLink();
+      const message = model.message(rows, address, emoji);
       preview.href = address;
-      const message = new URL('https://wa.me/');
-      const hotels = items.map((item, index) =>
-        (index + 1) + '. ' + item.hotel + ' · ' + displayDate(item.departureDate) +
-        (commonGroup ? '' : ' · ' + describe(groupOf(item))));
-      message.searchParams.set('text', [
-        'Здравствуйте! Вот ваша подборка туров.',
-        ...(commonGroup ? [describe(commonGroup)] : []),
-        '', ...hotels, '', 'Фото и условия поездки', address,
-      ].join('\n'));
-      send.href = message.href;
+      send.href = 'https://wa.me/?text=' + encodeURIComponent(message);
+      const header = message.slice(0, -address.length);
+      if (letter.firstChild?.textContent !== header || first(letter, 'a')?.href !== address) {
+        const link = document.createElement('a');
+        link.href = address;
+        link.textContent = location.host + path + '…';
+        link.setAttribute('aria-label', 'Открыть подборку как клиент');
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        letter.replaceChildren(header, link);
+      }
+      return message;
     }
 
     function copiedState(done) {
       find('[data-copy-label]').hidden = done;
       find('[data-copied]').hidden = !done;
+      first(copyText, 'span').textContent = 'Скопировать текст';
+      manual.hidden = info.hidden = true;
     }
 
-    copy.onclick = async () => {
-      const url = preview.href;
+    for (const button of composer.querySelectorAll('[data-style]')) {
+      button.onclick = () => {
+        emoji = button.dataset.style === 'emoji';
+        for (const option of composer.querySelectorAll('[data-style]'))
+          option.setAttribute('aria-pressed', String(option === button));
+        copiedState(false);
+        updateMessage();
+      };
+    }
+
+    async function copySelection(text) {
       clearTimeout(copied);
+      copiedState(false);
+      const message = updateMessage();
+      const value = text ? message : preview.href;
+      if (!value) return;
+      const changed = () => !items.length || (text ? updateMessage() : preview.href) !== value;
       try {
-        await navigator.clipboard.writeText(url);
-        if (preview.href !== url) return;
-        feedback.hidden = manual.hidden = true;
-        copiedState(true);
+        await navigator.clipboard.writeText(value);
+        if (changed()) return;
+        if (text) first(copyText, 'span').textContent = 'Текст скопирован';
+        else copiedState(true);
         copied = setTimeout(() => copiedState(false), 2600);
       } catch {
-        copiedState(false);
-        manual.hidden = feedback.hidden = false;
-        feedback.textContent = 'Скопируйте выделенную ссылку и отправьте её клиенту.';
-        manual.value = url;
+        if (changed()) return;
+        manual.hidden = info.hidden = false;
+        info.textContent = text ? 'Скопируйте выделенный текст вручную.' : 'Скопируйте выделенную ссылку вручную.';
+        manual.value = value;
         manual.focus();
         manual.select();
       }
+    }
+    copy.onclick = () => copySelection(false);
+    copyText.onclick = () => copySelection(true);
+    send.onclick = event => {
+      const text = updateMessage();
+      if (!text || send.href.length > 8000) {
+        event.preventDefault();
+        info.textContent = 'Для длинного сообщения нажмите «Скопировать текст» и вставьте его в переписку WhatsApp.';
+        info.hidden = false;
+      }
     };
+    find('[data-print]').onclick = () => window.print();
     find('[data-clear-selection]').onclick = () => dialog.showModal();
     find('[data-confirm-clear]').onclick = () => {
       dialog.close();
@@ -240,7 +313,7 @@ const tourSelection = (() => {
         first(view, 'span').textContent = compact ? 'Карточками' : 'Списком';
       };
       const small = matchMedia('(max-width: 590px)');
-      const adapt = () => setCompact(!view.hidden && small.matches);
+      const adapt = () => setCompact(!view.hidden && !small.matches);
       adapt();
       small.addEventListener('change', adapt);
       view.onclick = () => {
@@ -276,19 +349,48 @@ const tourSelection = (() => {
 
     function showCard(card, { item, offer, status }) {
       const get = selector => first(card, selector);
+      const operator = model.isManual(item);
+      get('[data-edit]').hidden = shared || !operator;
+      get('[data-edit]').onclick = e => edit(e.currentTarget, item);
       const data = offer || item;
       const group = groupOf(item);
       const name = tourHotelName(data.hotel);
+      const copyHotel = get('[data-copy-hotel]');
+      copyHotel.hidden = shared || operator;
+      copyHotel.title = 'Скопировать название для поиска у оператора';
+      copyHotel.setAttribute('aria-label', 'Скопировать название отеля ' + name);
+      copyHotel.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(name);
+          first(copyHotel, 'span').textContent = 'Скопировано';
+          setTimeout(() => { first(copyHotel, 'span').textContent = 'Название отеля'; }, 2200);
+        } catch {
+          const range = document.createRange();
+          range.selectNodeContents(get('[data-name]'));
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+          first(copyHotel, 'span').textContent = 'Скопируйте выделенный текст';
+        }
+      };
       const stars = tourvisorHotelStars(data);
       const place = tourvisorPlace(data);
       const day = displayDate(data.departureDate, true);
       const nights = n => n + ' ' + ({ one: 'ночь', few: 'ночи', many: 'ночей' })[plural.select(n)];
-      const length = nights(data.nights);
+      const length = model.nightLabel(data);
       const transit = data.transitNights;
       const stay = Number.isInteger(transit) && transit > 0 && transit < data.nights
         ? 'В отеле ' + nights(data.nights - transit) : '';
-      const terms = [stay, tourvisorMealName(data), typeof data.room === 'string' && data.room].filter(Boolean).join(' · ');
+      const room = [data.room, data.placement].filter(value => typeof value === 'string' && value).join(' / ');
+      const terms = [stay, tourvisorMealName(data), room].filter(Boolean).join(' · ');
       picture(card, data, name);
+      const photos = hotelPhotosFor(data);
+      const description = tourHotelDescription(data) || tourHotelDescription(hotelReference(data) || {});
+      const count = get('[data-photo-count]');
+      count.hidden = !photos.length;
+      first(count, 'b').textContent = photos.length;
+      get('[data-summary]').hidden = !description;
+      get('[data-summary]').textContent = description;
       get('[data-name]').textContent = name;
       get('[data-stars]').textContent = '★'.repeat(stars);
       get('[data-stars]').hidden = !stars;
@@ -296,7 +398,7 @@ const tourSelection = (() => {
       get('[data-place]').insertAdjacentHTML('afterbegin', countryFlag(data.country));
       get('[data-day]').textContent = day;
       get('[data-length]').textContent = length;
-      get('[data-party]').hidden = !!commonGroup && group.standard;
+      get('[data-party]').hidden = !!commonGroup;
       get('[data-party]').textContent = describe(group);
       get('[data-terms]').hidden = !terms;
       get('[data-terms]').textContent = terms;
@@ -311,8 +413,9 @@ const tourSelection = (() => {
           (next ? first(next, '[data-remove]') : first(empty, 'a')).focus({ preventScroll: true });
         };
       }
-      const price = status === 'live' ? money.format(offer.price) + ' сом' : '';
-      const basis = group.standard ? 'за двоих' : group.adults + group.kids === 1 ? 'за одного' : 'за всех';
+      const price = status === 'live' || status === 'manual'
+        ? money.format(offer.price) + (offer.currency === 'USD' ? ' USD' : ' сом') : '';
+      const basis = group.adults + group.kids === 2 ? 'за двоих' : group.adults + group.kids === 1 ? 'за одного' : 'за всех';
       const states = {
         checking: 'Проверяем цену…',
         past: 'Дата вылета прошла',
@@ -323,17 +426,41 @@ const tourSelection = (() => {
       card.dataset.state = status;
       get('[data-price]').textContent = price || states[status];
       get('[data-basis]').hidden = !price;
-      get('[data-basis]').textContent = basis;
+      get('[data-basis]').textContent = basis + (operator ? ' · Цена из подборки' : '');
       const query = tourPartyParams(group);
       const page = catalog + 'tur/?id=' + item.id + (query.size ? '&' + query : '');
-      const detail = page + '&returnTo=selection' + (shared ? location.hash : draftFragment());
+      const detail = offer && !operator ? page + '&returnTo=selection' + (shared ? location.hash : draftFragment()) : '';
       const details = get('[data-details]');
-      details.hidden = !offer;
-      for (const link of [details, get('[data-name]'), get('[data-photo]')]) {
-        if (offer) link.href = detail;
+      details.hidden = !detail;
+      if (detail) details.href = detail;
+      else details.removeAttribute('href');
+      for (const link of [get('[data-name]'), get('[data-photo]')]) {
+        const gallery = !!(photos.length || description);
+        if (detail) link.href = detail;
         else link.removeAttribute('href');
+        if (gallery) {
+          link.removeAttribute('href');
+          link.setAttribute('role', 'button');
+          link.setAttribute('aria-haspopup', 'dialog');
+          link.tabIndex = 0;
+          link.onclick = event => {
+            event.preventDefault();
+            selectionGallery.open({ name, place, stars, photos, description }, link);
+          };
+          link.onkeydown = event => {
+            if (event.key === ' ' || event.key === 'Enter') {
+              event.preventDefault();
+              link.click();
+            }
+          };
+        } else {
+          link.removeAttribute('role');
+          link.removeAttribute('aria-haspopup');
+          link.removeAttribute('tabindex');
+          link.onclick = link.onkeydown = null;
+        }
       }
-      get('[data-photo]').setAttribute('aria-label', 'Подробнее о туре в ' + name);
+      get('[data-photo]').setAttribute('aria-label', (photos.length ? 'Фотографии отеля ' : 'Подробнее об отеле ') + name);
       const ask = get('[data-ask]');
       const otherDates = status === 'past' || status === 'missing';
       ask.hidden = !shared;
@@ -344,8 +471,8 @@ const tourSelection = (() => {
           'Здравствуйте! Мне понравился тур из подборки. Подтвердите, пожалуйста, цену и наличие мест.',
         name + (stars ? ' ' + stars + '★' : '') + ' · ' + place,
         day + ' · ' + length + ' · ' + describe(group), terms,
-        price && 'Цена на сайте — ' + price + ' ' + basis + '.',
-        offer && location.origin + page,
+        price && (operator ? 'Цена из подборки — ' : 'Цена на сайте — ') + price + ' ' + basis + '.',
+        !operator && offer && location.origin + page,
       ].filter(Boolean).join('\n'));
       ask.href = inquiry.href;
     }
@@ -353,13 +480,31 @@ const tourSelection = (() => {
     function render() {
       clearTimeout(timer);
       if (!items.length) return;
-      const rows = model.resolve(items, feed, quotes);
+      const rows = currentRows();
+      updateMessage(rows);
+      // One clearly labelled destination cover instead of repeating the
+      // same landscape as if it were a different hotel in every offer.
+      const route = find('[data-route]');
+      const country = items[0].country;
+      const cover = pictures.get(country);
+      const groupCover = rows.length > 1 && rows.every(({offer,item}) =>
+        (offer || item).country === country && !hotelPhotosFor(offer || item).length);
+      route.hidden = !groupCover || !cover;
+      if (!route.hidden) {
+        const img = first(route, 'img');
+        img.onerror = () => { route.hidden = true; };
+        if (img.getAttribute('src') !== cover) img.src = cover;
+        first(route, 'strong').textContent = (commonGroup ? commonGroup.origin + ' → ' : '') + country;
+        first(route, 'span').textContent = 'Фото направления';
+      }
+      list.classList.toggle('ts-without-media', groupCover);
       let next = loading ? Infinity : lastCheck + frequency;
       rows.forEach((row, index) => {
         showCard(list.children[index], row);
-        if (row.offer) next = Math.min(next, Date.parse(row.offer.expiresAt), bishkekMidnight(row.item.departureDate));
+        if (row.status === 'manual') next = Math.min(next, bishkekMidnight(row.item.departureDate));
+        else if (row.offer) next = Math.min(next, Date.parse(row.offer.expiresAt), bishkekMidnight(row.item.departureDate));
       });
-      const failed = items.some(item => model.isQuote(item) ? quotes.get(model.key(item)) === null : feed === null);
+      const failed = items.some(item => model.isQuote(item) ? quotes.get(model.key(item)) === null : !model.isManual(item) && feed === null);
       network.hidden = !failed;
       first(network, 'span').textContent = 'Не все цены удалось проверить. Их можно уточнить у менеджера.';
       const unavailable = find('[data-unavailable]');
@@ -372,7 +517,7 @@ const tourSelection = (() => {
 
     async function checkFeed(signal) {
       try {
-        const ids = [...new Set(items.filter(item => !model.isQuote(item)).map(item => item.id))];
+        const ids = [...new Set(items.filter(item => !model.isQuote(item) && item.id.startsWith('tourvisor-')).map(item => item.id))];
         const result = await loadTourFeed('ids', {ids:ids.join(',')});
         if (!signal.aborted) feed = Array.isArray(result?.offers) ? result : null;
       } catch {
@@ -402,7 +547,7 @@ const tourSelection = (() => {
         }
       }
       render();
-      await Promise.all([items.some(item => !model.isQuote(item)) && checkFeed(signal), worker(), worker()]);
+      await Promise.all([items.some(item => !model.isQuote(item) && !model.isManual(item)) && checkFeed(signal), worker(), worker()]);
       if (signal.aborted) return;
       loading = null;
       render();
@@ -428,6 +573,14 @@ const tourSelection = (() => {
       copiedState(false);
       feedback.hidden = manual.hidden = network.hidden = find('[data-unavailable]').hidden = true;
       find('[data-share-tools]').hidden = find('[data-editor]').hidden = shared || !count;
+      find('[data-client-bar]').hidden = !shared || !count;
+      if (shared && count) {
+        const contact = new URL(recipient);
+        contact.searchParams.set('text', 'Здравствуйте! Хочу уточнить условия туров из подборки.\n' + location.href);
+        find('[data-client-ask]').href = contact.href;
+      }
+      root.classList.toggle('ts-manager', !shared && !!count);
+      find('[data-manual-tip]').hidden = !items.some(model.isManual);
       find('[data-description]').textContent = count ? count + ' ' + word + (commonGroup ? ' · ' + describe(commonGroup) : '') : '';
       const warning = find('[data-storage-warning]');
       warning.hidden = shared || !!storage || !count;
@@ -447,11 +600,12 @@ const tourSelection = (() => {
         return;
       }
       if (!shared) {
-        shareLink();
+        updateMessage();
         if (!storage) find('[data-add-more]').href = catalog + draftFragment();
       }
       for (const item of items) list.append(template.cloneNode(true));
-      if (items.some(item => model.isQuote(item) ? !quotes.has(model.key(item)) : feed === undefined)) void check();
+      if (!lastCheck || items.some(item => model.isQuote(item) ? !quotes.has(model.key(item)) :
+        !model.isManual(item) && !feed?.offers?.some(o => o.id === item.id))) void check();
       else render();
     };
   }

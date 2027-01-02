@@ -314,3 +314,150 @@ body:has(.ts-dock:not([hidden])) { padding-bottom: calc(90px + env(safe-area-ins
   .ts-actions .btn { font-size: .79rem; gap: 4px; padding-inline: 6px; }
   .ts-flight { width: 42px; }
 }
+
+/* The preview stays beside the route list while a manager compares hotels. */
+.ts-layout { display: grid; align-items: start; gap: 24px; }
+.ts-layout > * { min-width: 0; }
+.ts-compose { padding: 21px; border: 1px solid var(--line); border-radius: var(--r); background: white; }
+.ts-compose h2 { font-size: 1.28rem; margin: 0 0 17px; }
+.ts-switch { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 15px; background: var(--soft); gap: 4px; }
+.ts-switch button {
+  min-height: 41px;
+  padding: 6px;
+  border-radius: 12px;
+  font-size: .91rem;
+  font-weight: 740;
+  color: var(--letter);
+}
+.ts-switch [aria-pressed=true] { background: white; color: var(--blue); box-shadow: 0 2px 7px #0b234115; }
+.ts-compose summary, .ts-compose .ts-link-only, .ts-contact, .ts-contact a {
+  display: flex; align-items: center; font-weight: 730; font-size: .92rem;
+}
+.ts-compose details { border: 0; }
+.ts-compose summary { justify-content: space-between; list-style: none; min-height: 46px; padding: 6px 0; color: var(--blue); border-radius: 10px; }
+.ts-compose summary::-webkit-details-marker { display: none; }
+.ts-compose details[open] summary .icon { transform: rotate(180deg); }
+.ts-letter {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+  font-weight: 580;
+  font-size: .92rem;
+  padding: 15px 16px;
+  background: #f5f9fd;
+  border-radius: 15px;
+  max-height: min(49vh, 486px);
+  overflow: auto;
+  scrollbar-color: #bbd5ef transparent;
+  scrollbar-width: thin;
+  margin-bottom: 14px;
+}
+.ts-letter a { color: var(--blue); text-decoration: underline; text-underline-offset: 3px; }
+.ts-compose .ts-tools { display: grid; grid-template-columns: 1fr; gap: 9px; }
+.ts-compose .ts-tools .btn { padding: 10px 8px; font-size: .94rem; }
+.ts-compose .ts-link-only { color: var(--blue); width: 100%; gap: 8px; min-height: 44px; justify-content: center; margin: 6px 0 -8px; border-radius: 14px; }
+.ts-compose .ts-link-only:hover { background: var(--soft); }
+.ts-compose p { font-size: .87rem; margin-top: 14px; }
+.ts-compose textarea { width: 100%; min-height: 120px; font-size: .86rem; padding: 10px; margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; }
+.ts-contact { gap: 8px 24px; padding: 7px 18px; margin-bottom: 20px; background: var(--soft); border-radius: 16px; flex-wrap: wrap; }
+.ts-contact a, .ts-contact button { color: var(--blue); gap: 6px; min-height: 40px; }
+.ts-contact button { margin-left: auto; }
+.ts-contact [data-client-ask] { color: var(--whatsapp); }
+.ts-summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.5; margin: -5px 0 13px; }
+.ts-media .ts-photo-count { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; padding-inline: 9px; }
+.ts-media [data-caption]:not([hidden]) ~ .ts-photo-count { display: none; }
+.ts-media a[role=button] { cursor: zoom-in; }
+.ts-body a[role=button] { cursor: pointer; }
+.ts-body a[role=button]:hover { color: var(--blue); }
+.ts-manager .ts-layout .ts-grid, .ts-manager .ts-grid:has(> :last-child:nth-child(-n+2)) { grid-template-columns: minmax(0,1fr); gap: 16px; }
+.ts-editor .ts-add-manual, .ts-empty .ts-add-manual {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  margin: 0; color: var(--blue); font-weight: 750; min-height: 44px;
+}
+.ts-empty .ts-add-manual { margin-left: 14px; }
+.ts-add-manual:hover { text-decoration: underline; }
+.ts .ts-actions .ts-edit { color: var(--blue); background: var(--soft); }
+.ts-card[data-state=manual] .ts-fare strong { font-size: 1.46rem; color: var(--ink); letter-spacing: -.035em; }
+.ts-share-note { color: var(--letter); margin-bottom: 12px; }
+.ts-compose p.ts-share-note { font-size: .8rem; margin-top: 0; }
+.ts-manager .ts-editor { flex-wrap: wrap; gap: 0 20px; }
+.ts-manager .ts-editor [data-clear-selection] { color: var(--letter); }
+.ts-manager .ts-editor [data-clear-selection]:hover { color: #ad291d; }
+.ts-manager .ts-card .ts-summary { display: none; }
+@media(min-width:981px) {
+  .ts-manager .ts-layout { grid-template-columns: minmax(0,1fr) clamp(334px, 30%, 405px); }
+  .ts-compose { grid-column: 2; grid-row: 1; position: sticky; top: 16px; }
+  .ts-manager .ts-offers { grid-column: 1; grid-row: 1; }
+  .ts-compose details[open] summary { display: none; }
+  .ts-compose details { margin-top: 15px; }
+  .ts-compose .ts-letter { max-height: clamp(135px, calc(100dvh - 654px), 360px); }
+}
+@media(min-width:791px) {
+  .ts-manager .ts-card { flex-direction: row; }
+  .ts-manager .ts-card .ts-media { width: 33%; flex: none; aspect-ratio: auto; min-height: 214px; }
+  .ts-manager .ts-card .ts-body { padding: 19px 21px; min-width: 0; }
+  .ts-manager .ts-body h2 { font-size: clamp(1.24rem,1.65vw,1.56rem); margin: 6px 0 12px; }
+  .ts-manager .ts-card { position: relative; }
+  .ts-manager .ts-media button { inset: 13px auto auto 13px; }
+  .ts-manager .ts-fare { padding-top: 14px; }
+  .ts-manager .ts-actions .btn { flex: initial; min-height: 40px; padding: 7px 14px; }
+  .ts-compact .ts-summary { grid-column: 1; }
+  .ts-compact .ts-actions { grid-row: 3 / span 3; align-content: center; }
+  .ts-compact .ts-card .ts-body { min-width: 0; grid-template-columns: minmax(0,1fr) minmax(180px,32%); }
+}
+@media(max-width:980px) {
+  .ts-compose { padding: 16px; }
+  .ts-compose h2 { display: none; }
+  .ts-layout { gap: 17px; }
+  .ts-compose .ts-tools { grid-template-columns: 1.2fr 1fr; }
+  .ts-compose .ts-tools .btn { font-size: .86rem; gap: 6px; }
+  .ts-compose .ts-link-only { margin: 6px 0 -8px; font-size: .88rem; }
+}
+@media(max-width:790px) {
+  .ts-manager .ts-editor { gap: 0 12px; justify-content: space-between; }
+  .ts-manager .ts-editor .ts-add-manual { order: 1; }
+  .ts-manager .ts-editor [data-clear-selection] { order: 2; margin-left: auto; }
+  .ts-empty .ts-add-manual { margin: 12px auto 0; display: flex; }
+  .ts-contact { font-size: .84rem; padding: 4px 12px; gap: 5px 12px; justify-content: space-between; }
+  .ts-contact strong, .ts-contact button { display: none; }
+  .ts-contact a { font-size: .84rem; }
+  .ts-compact .ts-summary { display: none; }
+  .ts-media .ts-photo-count { font-size: .76rem; bottom: 10px; left: 10px; }
+  .ts-compact .ts-photo-count { right: auto; bottom: 4px; left: 4px; padding: 2px 6px; }
+}
+@media(max-width:450px) {
+  .ts-compose .ts-tools .btn { font-size: .8rem; }
+  .ts-compose [data-copy-text] .icon { display: none; }
+  .ts-compose { padding: 13px; border-radius: 20px; }
+}
+.ts-route { position: relative; min-height: clamp(112px, 11vw, 160px); padding: 18px 24px; isolation: isolate; overflow: hidden; border-radius: var(--r); color: white; margin-bottom: 16px; background: var(--ink); }
+.ts-route::before, .ts-route img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ts-route img { z-index: -2; }
+.ts-route::before { content: ''; z-index: -1; background: linear-gradient(90deg,#06233be8, #092b4c60 56%, transparent); }
+.ts-route div { display: grid; gap: 4px; min-height: inherit; align-content: center; }
+.ts-route strong { font-size: clamp(1.45rem, 2.3vw, 2.35rem); font-weight: 780; letter-spacing: -.035em; line-height: 1.2; }
+.ts-route span { font-size: .87rem; }
+.ts .ts-without-media .ts-card { position: relative; }
+.ts .ts-without-media .ts-media { display: contents; }
+.ts-without-media .ts-media :is([data-photo],[data-caption]) { display:none; }
+.ts .ts-without-media .ts-media [data-remove] { inset: 14px 14px auto auto; background: var(--soft); color: var(--blue); box-shadow: none; }
+.ts-manager .ts-without-media .ts-geo, .ts-manager .ts-without-media h2 { padding-right: 44px; }
+.ts-manager .ts-without-media .ts-actions { align-items: center; }
+.ts-copy-hotel { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; margin-top: 10px; padding-inline: 8px; border-radius: 12px; color: var(--blue); gap: 6px; font-size: .9rem; font-weight: 720; }
+.ts-copy-hotel:hover { background: var(--soft); }
+.ts-body [data-name]:focus-visible { border-radius: 6px; outline-offset: 0; }
+@media(max-width:790px) {
+  .ts-route { min-height: 84px; border-radius: 18px; padding: 12px 16px; }
+  .ts .ts-compact.ts-without-media .ts-card { display: block; }
+  .ts .ts-compact.ts-without-media .ts-body { display: flex; padding: 0; }
+}
+@media print {
+  body:has(.ts) > :is(header,footer), .ts :is(.crumbs,.ts-view,.ts-compose,.ts-editor,.ts-actions,.ts-feedback,[data-remove],[data-print],.ts-flight) { display: none !important; }
+  .ts .ts-layout, .ts .ts-grid { display: block; }
+  .ts-card { break-inside: avoid; margin-bottom: 12px; }
+  .ts .ts-media { max-height: 180px; width: 210px; }
+  .ts .ts-card { display: flex; flex-direction: row; }
+  .ts .ts-card .ts-body { display: flex; flex-direction: column; padding: 14px; }
+  .ts .ts-body h2 { font-size: 16pt; }
+  .ts .ts-body p { font-size: 9pt; }
+}

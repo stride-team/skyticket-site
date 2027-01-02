@@ -60,7 +60,8 @@ const tourQuotes = (() => {
         !Number.isInteger(raw.nights) || raw.nights < 1 || raw.nights > 28 ||
         !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now() || expiresAt > 8640000000000000) return null;
     if (raw.currency != null && raw.currency !== 'KGS') return null;
-    const price = Number.isSafeInteger(raw.price) && raw.price > 0 && raw.status !== 'sold' ? raw.price : null;
+    const price = Number.isSafeInteger(raw.price) && raw.price > 0 && raw.status !== 'sold' &&
+      !raw.pending && !raw.pricePending && !raw.withdrawn ? raw.price : null;
     if (!detail && !price) return null;
     const images = [...new Set([raw.image, ...(Array.isArray(raw.images) ? raw.images : [])]
       .map(tourQuotePhoto).filter(Boolean))].slice(0, 24);
@@ -188,7 +189,7 @@ const tourQuotes = (() => {
         });
   }
 
-  async function reserve(queries, signal) {
+  async function reserve(queries, signal, pageSize) {
     const rows = new Map();
     if (!queries.length) return rows;
     const {country, ...shared} = queries[0];
@@ -201,10 +202,15 @@ const tourQuotes = (() => {
     const response = await fetch(api, {
       method:'POST', headers:{'Content-Type':'application/json'}, credentials:'omit', cache:'no-store',
       signal:AbortSignal.any([signal,AbortSignal.timeout(4800)]),
-      body:JSON.stringify({...shared,reserveOnly:true,countries:[...byCountry.keys()].slice(0,32)}),
+      body:JSON.stringify({...shared,reserveOnly:true,pageSize,countries:[...byCountry.keys()].slice(0,32)}),
     });
-    if (!response.ok) return rows;
+    if (!response.ok) {
+      if (pageSize) throw Error('Catalogue unavailable');
+      return rows;
+    }
     const payload = await response.json();
+    if (pageSize && (!Array.isArray(payload?.results) || payload.paused || payload.retryAfter))
+      throw Error('Catalogue unavailable');
     for (const item of Array.isArray(payload?.results) ? payload.results : []) {
       const query = byCountry.get(item?.country);
       if (!query) continue;
@@ -217,7 +223,9 @@ const tourQuotes = (() => {
   async function search(query, signal, progress, onFinish) {
     const job = await run(query, signal, update => progress?.(matchingOffers(query,update)));
     const cached = job.cached === true;
-    onFinish?.({ cached, scope:job.scope, retryAfter:job.retryAfter,
+    const empty = !cached && !job.retryAfter && !job.providerUnavailable && typeof job.complete==='boolean' &&
+      Array.isArray(job.offers) && !job.offers.length;
+    onFinish?.({ cached, scope:job.scope, retryAfter:job.retryAfter, ...(empty && {emptyWindow:true}),
       incomplete: cached || (!query.explore && job.complete === false) });
     return matchingOffers(query,job);
   }
@@ -233,5 +241,6 @@ const tourQuotes = (() => {
     if (!offer) throw Error('Expired offer');
     return offer;
   }
-  return { criteria, search, detail, reserve };
+  const directory=(queries,signal)=>reserve(queries,signal,10);
+  return { criteria, search, detail, reserve, directory };
 })();

@@ -182,7 +182,7 @@ function displayRange({ start, end }, year = false) {
 const tourFeedOrigin = () => document.querySelector('meta[name="tour-feed-origin"]').content;
 const catalogPath = '/api/tour-catalog';
 const catalogRequests = new Map(), catalogCopies = new Map();
-const publicFilters = new Set(['country','from','to','min','max','order','stars','flight','page']);
+const publicFilters = new Set(['country','from','to','min','max','order','stars','flight','page','size']);
 let activeCatalog = 0, backupCatalog, hotelDirectory = [], childAgeOptions = {};
 function reserveHotels() { return hotelDirectory; }
 

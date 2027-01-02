@@ -7,6 +7,7 @@ const tourSelectionModel = (() => {
   const utf8 = new TextEncoder();
   const validId = (id) => typeof id === 'string' && /^(?:tourvisor-[a-f0-9]{24}|quote-[1-9]\d{0,18})$/.test(id);
   const isQuote = item => item.id.startsWith('quote-');
+  const isManual = item => /^manual-[a-f0-9]{24}$/.test(item?.id);
   // The same reference hotel may be discussed for different parties.
   const key = ({ id, group }) => group ? [id, group.origin, group.adults, group.kids].join('|') : id;
   const validDay = (day) => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) &&
@@ -59,9 +60,24 @@ const tourSelectionModel = (() => {
   // Legacy keys pack a 12-byte feed ID and optional 32-byte photo hash.
   // A quote uses a distinct 20-character key so its full decimal ID survives.
   // Keep binary keys separate from the UTF-8 labels to avoid encoding them twice.
-  // No URL, price, operator notes or customer information travels in this list.
+  // v1 keeps catalogue references. v2 adds explicit operator offers.
+  // Neither format includes any customer details, quote job or child's age.
   function encode(items) {
     if (!Array.isArray(items) || !items.length || items.length > limit) return '';
+    if (items.some(isManual)) {
+      const safe = selectionItems(items);
+      if (!safe.length) return '';
+      const rows = safe.map(item => {
+        const {id,hotel,country,destination,hotelStars,departureDate,nights,group} = item;
+        return [id,hotel,country,destination,hotelStars,departureDate,nights,
+          group ? [group.origin,group.adults,group.kids] : null,
+          ...(!isManual(item) ? [] : [item.transitNights || 0,item.room || '',item.placement || '',
+            item.meal || '',item.price,item.currency]),
+          hotelImageURLs(item).slice(0,12).map(packPhoto)];
+      });
+      const body = utf8.encode(JSON.stringify(rows));
+      return body.length <= 48000 ? '#v2.' + base64(body) : '';
+    }
     const keys = [];
     const rows = [];
     const seen = new Set();
@@ -92,7 +108,41 @@ const tourSelectionModel = (() => {
     return hash.length <= maxLength ? hash : '';
   }
 
+  const staticPhotos = 'https://static.tourvisor.ru/hotel_pics/';
+  function packPhoto(url) {
+    if (url.startsWith(staticPhotos)) return 't' + url.slice(staticPhotos.length);
+    return 'f' + base64(url.slice(-68,-4).match(/../g).map(pair => parseInt(pair,16)));
+  }
+  function unpackPhoto(value) {
+    if (typeof value !== 'string' || value.length > 300) throw Error('Invalid photo');
+    if (value[0] === 't') return staticPhotos + value.slice(1);
+    const digest = bytes(value.slice(1));
+    if (value[0] !== 'f' || digest.length !== 32) throw Error('Invalid photo');
+    return tourFeedOrigin() + '/data/tourvisor-images/' +
+      Array.from(digest, n => n.toString(16).padStart(2,'0')).join('') + '.jpg';
+  }
   function decode(hash) {
+    if (typeof hash === 'string' && hash.startsWith('#v2.') && hash.length <= 65540) {
+      try {
+        const rows = JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(bytes(hash.slice(4))));
+        if (!Array.isArray(rows) || rows.length > limit || !rows.some(row => isManual({id:row[0]}))) return [];
+        return selectionItems(rows.map(row => {
+          const [id,hotel,country,destination,hotelStars,departureDate,nights,party] = row;
+          const manual = isManual({id});
+          if (!Array.isArray(row) || row.length !== (manual ? 15 : 9)) throw Error('Invalid tour');
+          const photos = row.at(-1);
+          if (!Array.isArray(photos) || photos.length > 12) throw Error('Invalid gallery');
+          const item = {id,hotel,country,destination,hotelStars,departureDate,nights,images:photos.map(unpackPhoto)};
+          if (party !== null) {
+            if (!Array.isArray(party) || party.length !== 3) throw Error('Invalid party');
+            item.group = {origin:party[0],adults:party[1],kids:party[2]};
+          }
+          if (manual) Object.assign(item,{transitNights:row[8],room:row[9],placement:row[10],
+            meal:row[11],price:row[12],currency:row[13]});
+          return item;
+        }));
+      } catch { return []; }
+    }
     if (typeof hash !== 'string' || !hash.startsWith(prefix) || hash.length > maxLength) return [];
     try {
       const keys = hash.slice(prefix.length).split('.');
@@ -143,6 +193,7 @@ const tourSelectionModel = (() => {
     return items.map((item) => {
       const unavailable = (status) => ({ item, offer: null, status });
       if (item.departureDate <= first) return unavailable('past');
+      if (isManual(item)) return {item, offer:item, status:'manual'};
       if (isQuote(item)) {
         if (!quotes.has(key(item))) return unavailable('checking');
         const offer = quotes.get(key(item));
@@ -168,5 +219,111 @@ const tourSelectionModel = (() => {
     });
   }
 
-  return { limit, isQuote, key, snapshot, encode, decode, resolve };
+  // The provider's total includes nights spent travelling.
+  function nightLabel({ nights, transitNights }) {
+    if (!Number.isInteger(nights) || nights < 1) return '';
+    const split = Number.isInteger(transitNights) && transitNights > 0 && transitNights < nights;
+    const count = split ? (nights - transitNights) + '+' + transitNights : nights;
+    return count + ' ' + ({ one: 'ночь', few: 'ночи', many: 'ночей' })[plural.select(nights)];
+  }
+
+  const line = value => typeof value === 'string' ? clean(value) : '';
+  const mealCodes = new Map([
+    ['Без питания', 'RO'], ['Завтраки', 'BB'], ['Завтрак и ужин', 'HB'],
+    ['Трёхразовое питание', 'FB'], ['Всё включено', 'AI'], ['Ультра всё включено', 'UAI'],
+  ]);
+  function mealLabel(data) {
+    const meal = line(data.meal) || line(data.mealPlan);
+    if (!meal) return '';
+    if (/^(?:ro|ob|bb|hb|fb|ai|uai)$/i.test(meal)) return meal.toUpperCase();
+    // Do not shorten variants such as FB+, Soft AI or a plan with treatment.
+    return mealCodes.get(tourvisorMealName({ meal })) || meal;
+  }
+
+  const amount = new Intl.NumberFormat('ru-RU', { useGrouping: true, maximumFractionDigits: 2 });
+  function message(rows, url, emoji = true) {
+    const first = today();
+    const now = Date.now();
+    const icon = symbol => emoji ? symbol + ' ' : '';
+    const blocks = rows.map(({ item, offer, status }) => {
+      const data = { ...item, ...offer };
+      const origin = line(item.group?.origin) || 'Бишкек';
+      const country = line(data.country);
+      const destination = line(offer?.resort) || line(data.destination);
+      const place = [country, ...tourResorts({ country, destination })].filter(Boolean).join(', ');
+      const day = validDay(data.departureDate) ? data.departureDate : '';
+      const date = day && day.slice(8) + '.' + day.slice(5, 7);
+      const nights = nightLabel(data);
+      const hotel = line(data.hotel);
+      const stars = hotel && tourvisorHotelStars(data);
+      const name = stars && !/\s[1-5]\s*[*★]\s*\([^)]*\)$/u.test(hotel)
+        ? tourHotelName(hotel) + ' ' + stars + '*' : hotel;
+      const room = line(data.room);
+      const placement = line(data.placement);
+      const accommodation = placement && !room.toLowerCase().endsWith('/ ' + placement.toLowerCase())
+        ? [room, placement].filter(Boolean).join(' / ') : room;
+      const meal = mealLabel(data);
+      const past = status === 'past' || (day && day <= first);
+      const verified = status === 'live' && Date.parse(offer?.expiresAt) > now && offer.currency === 'KGS';
+      const manual = status === 'manual' && ['KGS', 'USD'].includes(offer?.currency);
+      const priced = (verified || manual) && Number.isFinite(offer.price) && offer.price > 0;
+      const price = past ? 'Дата вылета прошла' :
+        priced ? amount.format(offer.price) + ' ' + offer.currency : 'Цена по запросу';
+      return [
+        place && icon('✈️') + origin + ' → ' + place,
+        [date && icon('📅') + date, nights && icon('🌙') + nights].filter(Boolean).join(' на '),
+        name && icon('🌴') + name,
+        accommodation && icon('🛌') + accommodation,
+        meal && icon('🍽️') + meal,
+        icon('🔥') + price,
+      ].filter(Boolean).join('\n');
+    });
+    if (blocks.length && url) blocks.push('Подробнее здесь: ' + url);
+    return blocks.join('\n\n');
+  }
+
+  // Project only public fields. A manager's price never becomes a live quote.
+  function selectionItem(raw) {
+    if (!raw || typeof raw.id !== 'string') return null;
+    const manual = isManual(raw);
+    const text = (value, size) => {
+      if (typeof value !== 'string' || value.length > size || /[<>\u0000-\u001f\u007f]|:\/\//u.test(value)) return '';
+      return clean(value);
+    };
+    let item;
+    if (!manual) {
+      item = snapshot(raw);
+      if (!item) return null;
+    } else {
+      const { id, departureDate, nights, price, currency, group } = raw;
+      const hotel = text(raw.hotel, 144), country = text(raw.country, 48);
+      if (!hotel || !country || !validDay(departureDate) || !Number.isInteger(nights) ||
+          nights < 1 || nights > 365 || !['USD','KGS'].includes(currency) ||
+          !Number.isSafeInteger(price) || price < 1 || price > 100000000 ||
+          !Number.isInteger(group?.adults) || group.adults < 1 || group.adults > 6 ||
+          !Number.isInteger(group?.kids) || group.kids < 0 || group.kids > 3 ||
+          !['Бишкек','Алматы','Ташкент'].includes(group.origin)) return null;
+      const hotelStars = Number.isInteger(raw.hotelStars) && raw.hotelStars >= 1 && raw.hotelStars <= 5 ? raw.hotelStars : 0;
+      item = {id, hotel, country, destination:text(raw.destination,150), hotelStars, departureDate, nights, price, currency,
+        group:{origin:group.origin, adults:group.adults, kids:group.kids}};
+    }
+    const photos = hotelImageURLs(raw).slice(0,12);
+    item.image = photos[0] || '';
+    if (photos.length > 1) item.images = photos.slice(1);
+    for (const [field,size] of [['room',180],['placement',100],['meal',100]]) {
+      const value = text(raw[field],size);
+      if (value) item[field] = value;
+    }
+    if (Number.isInteger(raw.transitNights) && raw.transitNights > 0 && raw.transitNights < item.nights)
+      item.transitNights = raw.transitNights;
+    return item;
+  }
+  function selectionItems(rows) {
+    if (!Array.isArray(rows) || rows.length < 1 || rows.length > limit) return [];
+    const safe = rows.map(selectionItem);
+    return safe.every(Boolean) && new Set(safe.map(key)).size === safe.length &&
+      utf8.encode(JSON.stringify(safe)).length <= 48000 ? safe : [];
+  }
+
+  return { limit, isQuote, isManual, key, snapshot, encode, decode, resolve, nightLabel, message, selectionItems };
 })();
